@@ -27,7 +27,7 @@ if (process.env.PORTAL_URL) config.url = process.env.PORTAL_URL
 const port = Number(process.env.PORT || 3000)
 const password = process.env.APP_PASSWORD
 const collector = createCollector(db, config)
-const importAwards = async () => {
+const importAwards = () => {
   // Both at once would not fit in the free plan's memory.
   if (collector.state.status !== 'idle') throw new Error('Wait until the KPPP collection has finished')
   return importOpenData(db)

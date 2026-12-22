@@ -33,12 +33,15 @@ test('an award is stored once, and broken records are refused', async () => {
 
 test('open data: every winner once, then replaced by full portal details', () => {
   const db = openDb(':memory:')
-  const row = { tenderNumber: 'T1', title: 'Road', department: 'BMTC', category: 'WORKS', publishedDate: '2026-07-18T08:40:47+05:30', closingDate: null, biddersJson: '["ASHA RAO( ASHA TRADERS )","ROADCO"]' }
+  const row = { tenderNumber: 'T1', title: 'Road', department: 'BMTC', category: 'WORKS', publishedDate: '2026-07-18T08:40:47+05:30', closingDate: null, awardedDate: '2026-12-04T06:19:34+05:30', estimatedValue: 1693636.77, biddersJson: '["ASHA RAO( ASHA TRADERS )","ROADCO"]' }
   assert.equal(saveRow(db, row), 2)
   assert.equal(saveRow(db, row), 0)
   assert.deepEqual([listAwards(db)[0].category, listAwards(db)[0].published, listAwards(db)[0].bid_number], ['Works', '18-07-2026', NO_BID])
   assert.equal(saveAward(db, award), true)
-  assert.deepEqual(listAwards(db).map(a => a.bid_number), ['B1'])
+  assert.deepEqual(listAwards(db).map(a => [a.bid_number, a.award_date, a.est_value]), [['B1', '2026-12-04', 1693637]])
+  assert.equal(listAwards(db, { from: '2026-12-04', to: '2026-12-04' }).length, 1)
+  assert.equal(listAwards(db, { from: '2026-12-05' }).length, 0)
+  assert.equal(listAwards(db, { entity: 'BMTC' }).length, 0)
   assert.equal(saveRow(db, row), 0)
 })
 
@@ -49,12 +52,23 @@ test('with a password set, everything except the health check needs it', async t
   const status = async (path, pass) => (await fetch(`http://127.0.0.1:${server.address().port}${path}`,
     { headers: pass ? { authorization: `Basic ${btoa(`nag:${pass}`)}` } : {} })).status
   assert.equal(await status('/healthz'), 200)
-  for (const path of ['/', '/api/awards', '/awards.xlsx']) {
+  assert.equal(await status('/'), 200)
+  for (const path of ['/api/awards', '/awards.xlsx']) {
     assert.equal(await status(path), 401)
     assert.equal(await status(path, 'wrong'), 401)
     assert.equal(await status(path, 'pa:ss'), 200)
   }
   assert.equal(await status('/api/awards?limit=0', 'pa:ss'), 400)
+
+  const base = `http://127.0.0.1:${server.address().port}`
+  const login = password => fetch(`${base}/api/login`, { method: 'POST', headers: { 'x-forwarded-proto': 'https' }, body: JSON.stringify({ password }) })
+  const using = async cookie => (await fetch(`${base}/api/awards`, { headers: { cookie } })).status
+  assert.equal((await login('wrong')).status, 401)
+  const set = (await login('pa:ss')).headers.get('set-cookie'), session = set.split(';')[0]
+  assert.match(set, /HttpOnly; SameSite=Strict; Max-Age=2592000; Secure/)
+  assert.equal(await using(session), 200)
+  assert.equal(await using(session.replace(/=\d/, '=9')), 401)
+  assert.equal(await using('session='), 401)
 })
 
 test('emails: one per company, only after approval, never to an opted-out address', async () => {

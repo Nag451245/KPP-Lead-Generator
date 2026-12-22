@@ -3,52 +3,95 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tender award leads</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anek+Kannada:wdth,wght@75..125,400..800&display=swap">
 <style>
-  :root { color-scheme: light dark; --bg: light-dark(#f4f6f5, #141a18); --card: light-dark(#fff, #1d2522); --ink: light-dark(#17211d, #e8eeeb);
-    --soft: light-dark(#56645e, #a3b2ab); --line: light-dark(#d8dfdb, #35413c); --accent: light-dark(#0b6b4f, #5cc9a1); --on: light-dark(#fff, #0d1b15);
-    --warn: light-dark(#fff3d6, #3d3111); --bad: light-dark(#b3261e, #ff9d94) }
+  :root { color-scheme: light dark; --turmeric: #f5b800; --on-turmeric: #241a45;
+    --bg: light-dark(#f3f4f8, #17142a); --card: light-dark(#ffffff, #211d3a); --ink: light-dark(#241a45, #ece9f8);
+    --soft: light-dark(#5d5877, #b1abcd); --line: light-dark(#dcdbe6, #3a3458); --mark: light-dark(#54418f, #9280dd); --track: light-dark(#ebe9f4, #2c2748);
+    --main: light-dark(#3b2a75, #b9abf3); --on-main: light-dark(#ffffff, #1c1636); --warn: light-dark(#fff2c7, #42371a); --bad: light-dark(#b3261e, #ff9d94) }
   * { box-sizing: border-box }
-  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 "Segoe UI", system-ui, sans-serif }
-  header, main { max-width: 1280px; margin: auto; padding: 20px 24px }
-  header { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; padding-bottom: 0 }
-  h1 { font-size: 22px; margin: 0 auto 0 0 }
-  h2 { font-size: 17px; margin: 0 0 4px }
-  p { margin: 0 0 12px } .soft { color: var(--soft) }
-  button, .button { font: inherit; padding: 7px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; text-decoration: none; white-space: nowrap }
-  button.main { background: var(--accent); border-color: var(--accent); color: var(--on); font-weight: 600 }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 "Anek Kannada", "Segoe UI", system-ui, sans-serif }
+  .wrap { max-width: 1320px; margin: auto; padding: 0 28px }
+  .top { background: var(--turmeric); color: var(--on-turmeric) }
+  .head { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding-top: 18px }
+  h1 { font-size: 27px; font-weight: 750; font-stretch: 118%; line-height: 1.2; margin: 0 auto 0 0 }
+  h2 { font-size: 20px; font-weight: 650; font-stretch: 108%; line-height: 1.3; margin: 0 0 4px }
+  p { margin: 0 0 12px; max-width: 80ch } .soft { color: var(--soft) }
+  button, .button { font: inherit; line-height: 1.3; padding: 8px 15px; border-radius: 5px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; text-decoration: none; white-space: nowrap }
+  button.main, .button.main { background: var(--main); border-color: var(--main); color: var(--on-main); font-weight: 600 }
+  .top .head button { background: transparent; border-color: var(--on-turmeric); color: var(--on-turmeric) }
+  .top .head button.main { background: var(--on-turmeric); color: #fff }
+  button.link { border: 0; padding: 0; background: none; text-align: left; white-space: normal; text-decoration: underline; text-underline-offset: 3px }
   button:disabled { opacity: .5; cursor: default }
-  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px }
-  input, textarea { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; width: 100% }
-  input[type=checkbox] { width: 18px; height: 18px }
-  nav { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--line); margin-bottom: 20px }
-  nav button { border: 0; background: none; border-bottom: 3px solid transparent; border-radius: 0; color: var(--soft) }
-  nav button[aria-current] { color: var(--ink); border-color: var(--accent); font-weight: 600 }
-  .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 14px }
-  .bar label { flex: 0 1 300px }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 18px; margin-bottom: 20px }
+  :focus-visible { outline: 3px solid var(--mark); outline-offset: 2px } .top :focus-visible { outline-color: var(--on-turmeric) }
+  a { color: inherit }
+  input, select { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 5px; padding: 7px 10px; width: 100%; height: 42px }
+  input[type=checkbox] { width: 20px; height: 20px }
+  label { font-size: 14px; color: var(--soft) } label input, label select { font-size: 16px; color: var(--ink) }
+  nav { display: flex; gap: 2px; margin-top: 12px; overflow-x: auto; padding: 3px 3px 0 }
+  nav button { border: 0; background: none; border-radius: 5px 5px 0 0; padding: 9px 16px; color: var(--on-turmeric) }
+  nav button[aria-current] { background: var(--bg); color: var(--ink); font-weight: 650 }
+  main.wrap { padding-top: 28px; padding-bottom: 60px } #status:empty { display: none }
+  .bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-bottom: 16px }
+  .bar label { flex: 1 1 170px; max-width: 300px }
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 5px; padding: 20px 22px; margin-bottom: 24px }
+  .split { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 32px 44px; margin-bottom: 32px }
   #captcha { background: var(--warn) } #captcha img { max-width: 100%; border: 1px solid var(--line); display: block; margin-bottom: 12px }
-  .scroll { overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: 8px }
-  table { border-collapse: collapse; width: 100% }
-  th, td { text-align: left; padding: 9px 12px; vertical-align: top; border-bottom: 1px solid var(--line) }
-  th { font-size: 13px; color: var(--soft); white-space: nowrap } tr:last-child td { border-bottom: 0 }
-  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap }
-  .empty { padding: 32px; text-align: center; color: var(--soft) }
-  #note { min-height: 24px } #note.bad { color: var(--bad) }
+  #note { min-height: 24px; margin-bottom: 8px } #note:empty { min-height: 0; margin: 0 } #note.bad { color: var(--bad) }
+  .scroll { overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: 5px }
+  table { border-collapse: collapse; width: 100%; font-stretch: 92% }
+  th, td { text-align: left; padding: 10px 13px; vertical-align: top; border-bottom: 1px solid var(--line) }
+  th { font-size: 14px; font-weight: 600; color: var(--soft); white-space: nowrap } tr:last-child td { border-bottom: 0 }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap } .day { white-space: nowrap }
+  .clamp { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; max-width: 46ch }
+  .empty { padding: 36px; text-align: center; color: var(--soft) }
   pre { white-space: pre-wrap; font: inherit; margin: 8px 0 0; max-width: 70ch }
   form.grid { display: grid; gap: 14px; max-width: 560px }
+  #login { max-width: 380px; margin: 9vh auto }
+  /* The award wall: one column a week, one square an award. */
+  .wall { display: grid; grid-template-columns: repeat(13, minmax(66px, 1fr)); gap: 6px; overflow-x: auto; padding: 4px }
+  .week { display: flex; flex-direction: column; justify-content: flex-end; min-height: 170px; padding: 6px 4px; border: 0; background: none; text-align: center; border-radius: 5px; font-size: 14px }
+  .week:hover { background: var(--track) }
+  .stack { display: flex; flex-wrap: wrap-reverse; gap: 2px; width: 58px; margin: 4px auto 6px } .stack i { width: 10px; height: 10px; border-radius: 2px; background: var(--mark) }
+  .week:first-child, .week { color: var(--soft) } .week b { color: var(--ink); font-size: 16px }
+  .bars { list-style: none; margin: 10px 0 0; padding: 0 }
+  .bars button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 12px; width: 100%; border: 0; background: none; padding: 7px 4px; text-align: left; white-space: normal }
+  .bars button:hover { background: var(--track) }
+  .bars .rail { grid-column: 1 / -1; height: 8px } .bars .rail i { display: block; height: 8px; min-width: 3px; border-radius: 0 4px 4px 0; background: var(--mark) }
+  .todo { list-style: none; margin: 10px 0 0; padding: 0 } .todo li { display: flex; gap: 14px; align-items: center; justify-content: space-between; padding: 9px 0; border-bottom: 1px solid var(--line) }
+  .figures { display: flex; flex-wrap: wrap; gap: 8px 40px; margin: 14px 0 30px } .figures div { display: flex; flex-direction: column-reverse } .figures dd { margin: 0; font-size: 26px; font-weight: 650; line-height: 1.25 } .figures dt { color: var(--soft) }
+  .actions { display: contents }
   [hidden] { display: none !important }
+  @media (max-width: 640px) { .wrap { padding: 0 16px } h1 { flex-basis: 100%; font-size: 23px } .bar label { max-width: none; flex-basis: 45% } }
+  @media print {
+    :root { color-scheme: light; --bg: #fff } .top, .bar, #note, .screen { display: none !important } main.wrap { max-width: none; padding: 0 }
+    .scroll { overflow: visible; border: 0 } table { font-size: 11px } tr, .bars li { break-inside: avoid } * { print-color-adjust: exact }
+  }
 </style>
 
-<header>
-  <h1>Tender award leads</h1>
-  <span id="status" role="status" class="soft"></span>
-  <button id="stop" hidden>Stop</button>
-  <button id="import" class="main">Get latest awards</button>
-  <button id="run">Collect from KPPP</button>
-  <a class="button" href="/awards.xlsx">Download Excel</a>
-</header>
-<main>
-  <section id="captcha" class="card" hidden>
+<header class="top"><div class="wrap">
+  <div class="head">
+    <h1>Tender award leads</h1>
+    <span id="status" role="status"></span>
+    <span id="actions" class="actions" hidden>
+      <button id="stop" hidden>Stop</button>
+      <button id="import" class="main">Get latest awards</button>
+      <button id="run">Collect from KPPP</button>
+      <button id="logout">Log out</button>
+    </span>
+  </div>
+  <nav aria-label="Sections" hidden></nav>
+</div></header>
+<main class="wrap">
+  <form id="login" class="grid panel" hidden>
+    <h2>Log in</h2>
+    <input type="text" name="username" autocomplete="username" value="team" hidden>
+    <label>Password <input type="password" id="password" autocomplete="current-password" required></label>
+    <div><button class="main">Log in</button></div>
+  </form>
+  <section id="captcha" class="panel" hidden>
     <h2>Type the captcha</h2>
     <p>This is the portal's page right now. Collection continues once the portal accepts your answer.</p>
     <img id="shot" alt="Live picture of the portal page showing the captcha">
@@ -57,7 +100,6 @@
       <button class="main">Submit captcha</button>
     </form>
   </section>
-  <nav aria-label="Sections"></nav>
   <p id="note" role="alert"></p>
   <div id="view"></div>
 </main>
@@ -66,15 +108,22 @@
 const $ = s => document.querySelector(s)
 // Builds elements with text only, so nothing from the portal can run as HTML.
 function el(tag, props = {}, ...kids) {
-  const { aria, ...rest } = props
+  const { aria, style, ...rest } = props
   const e = Object.assign(document.createElement(tag), rest)
   for (const k in aria) e.setAttribute(`aria-${k}`, aria[k])
-  e.append(...kids.filter(k => k != null))
+  if (style) Object.assign(e.style, style)
+  e.append(...kids.flat().filter(k => k != null && k !== false))
   return e
 }
+class LoggedOut extends Error {}
+class Asleep extends Error {}
 async function api(path, body) {
-  const r = await fetch(`/api/${path}`, body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
-  const data = await r.json()
+  let r, data
+  try {
+    r = await fetch(`/api/${path}`, body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    data = await r.json()
+  } catch { throw new Asleep('The server did not answer in time. The work may still be going on, so check again in a minute.') }
+  if (r.status === 401 && path !== 'login') throw new LoggedOut(data.error)
   if (!r.ok) throw new Error(data.error)
   return data
 }
@@ -83,51 +132,150 @@ function say(text = '', bad = false) { $('#note').textContent = text; $('#note')
 async function act(work, done) {
   try { const r = await work(); await show(); say(typeof done === 'function' ? done(r) : done) } catch (e) { say(e.message, true) }
 }
-const date = s => (s ? new Date(s).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '')
+const DAY = 86400000
+// Days are YYYY-MM-DD in this computer's time.
+const iso = (daysAgo = 0) => new Date(Date.now() - daysAgo * DAY).toLocaleDateString('en-CA')
+const date = s => (s ? new Date(s.length === 10 ? `${s}T00:00` : s).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '')
 const words = s => s.replaceAll('_', ' ').replace(/^./, c => c.toUpperCase())
+const count = n => n.toLocaleString('en-IN')
+const rupees = n => (n >= 1e7 ? `₹${(n / 1e7).toFixed(2)} crore` : n >= 1e5 ? `₹${(n / 1e5).toFixed(2)} lakh` : `₹${count(n)}`)
 const td = (content, className = '') => el('td', { className }, content ?? '')
+const two = (first, second) => el('div', {}, first, second && el('div', { className: 'soft' }, second))
 function table(heads, rows, empty) {
   if (!rows.length) return el('div', { className: 'scroll empty' }, empty)
   return el('div', { className: 'scroll' }, el('table', {},
-    el('thead', {}, el('tr', {}, ...heads.map(h => el('th', { scope: 'col', className: h.startsWith('#') ? 'num' : '' }, h.replace('#', ''))))),
-    el('tbody', {}, ...rows)))
+    el('thead', {}, el('tr', {}, heads.map(h => el('th', { scope: 'col', className: h.startsWith('#') ? 'num' : '' }, h.replace('#', ''))))),
+    el('tbody', {}, rows)))
 }
+
+// Counting
+const tally = (rows, key) => Object.entries(rows.reduce((t, r) => { const k = key(r) || 'Not given'; t[k] = (t[k] ?? 0) + 1; return t }, {})).sort((a, b) => b[1] - a[1])
+// An estimate belongs to the whole tender, so count it once however many winners it has.
+const estimate = rows => [...new Map(rows.map(r => [r.tender_number, r.est_value ?? 0])).values()].reduce((a, b) => a + b, 0)
+function bars(entries, open, limit = 8) {
+  const top = entries.slice(0, limit), max = top[0]?.[1]
+  return el('ul', { className: 'bars' }, top.map(([name, n]) => el('li', {}, el('button', { onclick: () => open(name), title: `${name}: ${count(n)}` },
+    el('span', {}, name), el('span', { className: 'num' }, count(n)), el('span', { className: 'rail' }, el('i', { style: { width: `${100 * n / max}%` } }))))))
+}
+
+// One set of filters, shared by Awards and Reports, so a click on the dashboard carries over.
+const F = { q: '', from: '', to: '', entity: '', category: '' }
+const PERIODS = { '': 'All dates', 7: 'Last 7 days', 30: 'Last 30 days', 90: 'Last 90 days', custom: 'Choose dates' }
+const query = () => new URLSearchParams(Object.entries(F).filter(([, v]) => v))
+const awards = filters => api(`awards?limit=100000&${filters ?? ''}`)
+function openAwards(filters) { Object.assign(F, { q: '', from: '', to: '', entity: '', category: '' }, filters); go('Awards') }
+const period = () => (!F.from && !F.to ? '' : !F.to ? [7, 30, 90].find(d => F.from === iso(d - 1)) ?? 'custom' : 'custom')
+
+// The filter row plus a results area that redraws when a filter changes.
+async function filtered(draw, extra) {
+  const box = el('div'), all = await awards()
+  const fill = async () => {
+    const asked = String(query()), rows = asked ? await awards(asked) : all
+    if (asked === String(query())) box.replaceChildren(...draw(rows).filter(Boolean))
+  }
+  const change = (key, value) => { F[key] = value; fill().catch(e => say(e.message, true)) }
+  const pick = (label, key, options) => el('label', {}, label, el('select', { onchange: e => change(key, e.target.value) },
+    el('option', { value: '' }, 'All'), options.map(o => el('option', { value: o, selected: F[key] === o }, o))))
+  const names = key => [...new Set(all.map(a => a[key]).filter(Boolean))].sort()
+  const day = (label, key) => el('label', { hidden: period() !== 'custom' }, label, el('input', { type: 'date', value: F[key], onchange: e => change(key, e.target.value) }))
+  const from = day('From', 'from'), to = day('To', 'to')
+  const range = el('label', {}, 'Award date', el('select', { onchange: e => {
+    const v = e.target.value
+    from.hidden = to.hidden = v !== 'custom'
+    if (v === 'custom') return
+    from.lastChild.value = to.lastChild.value = F.to = ''
+    change('from', v ? iso(v - 1) : '')
+  } }, Object.entries(PERIODS).map(([v, text]) => el('option', { value: v, selected: v === String(period()) }, text))))
+  await fill()
+  return [el('div', { className: 'bar' }, el('label', {}, 'Search', el('input', { type: 'search', value: F.q, placeholder: 'Tender, company or place', oninput: e => change('q', e.target.value) })),
+    range, from, to, pick('Department', 'entity', names('entity')), pick('Category', 'category', names('category')), extra), box]
+}
+const excel = () => el('button', { className: 'main', onclick: () => { location.href = `/awards.xlsx?${query()}` } }, 'Download Excel')
+// shortcut: the page shows 500 rows at most, add paging when people need to scroll further. Excel has them all.
+const awardTable = rows => [table(['Award date', 'Tender', 'Department', 'Item', 'Winner', '#Tender estimate', '#Winning bid'], rows.slice(0, 500).map(a => el('tr', {},
+    td(two(date(a.award_date), !a.awarded && 'First seen'), 'day'), td(two(el('div', { className: 'clamp', title: a.tender_name }, a.tender_name), a.tender_number)), td(two(a.entity, a.category)),
+    td(a.item_name || a.item_code), td(two(a.company, a.bidder !== a.company && a.bidder)), td(a.est_value ? rupees(a.est_value) : '', 'num'), td(a.bid_amount || el('span', { className: 'soft' }, 'Not known'), 'num'))),
+  'No awards match these filters.'), rows.length > 500 && el('p', { className: 'soft' }, `Showing the newest 500 of ${count(rows.length)}. Excel has them all.`)]
+const source = () => el('p', { className: 'soft' }, 'Awards for Bengaluru bodies come from ', el('a', { href: 'https://github.com/Vonter/blr-tenders-bids', target: '_blank', rel: 'noreferrer' }, 'blr-tenders-bids'),
+  ' (ODbL). The estimate is the department\'s own figure, not the winning bid.')
 
 let canSend = false
 const views = {
+  async Dashboard() {
+    const [all, companies, emails] = await Promise.all([awards(), api('companies'), api('emails')])
+    if (!all.length) return [el('div', { className: 'panel empty' }, 'No awards yet. Select "Get latest awards" to load the last 90 days.')]
+    const weeks = Array.from({ length: 13 }, (_, i) => ({ from: iso((12 - i) * 7 + 6), to: iso((12 - i) * 7), rows: [] }))
+    for (const a of all) weeks.find(w => a.award_date >= w.from && a.award_date <= w.to)?.rows.push(a)
+    const recent = weeks.flatMap(w => w.rows), per = Math.max(1, Math.ceil(Math.max(...weeks.map(w => w.rows.length)) / 60)), week = weeks[12]
+    const since = { from: weeks[0].from }
+    const short = s => new Date(`${s}T00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
+    const todo = companies.filter(c => c.status === 'active' && !c.email).sort((a, b) => b.awards_won - a.awards_won)
+    const sent = s => emails.filter(e => e.status === s).length
+    return [el('section', { className: 'panel' },
+        el('h2', {}, `${count(recent.length)} awards in 13 weeks, ${count(week.rows.length)} in the last 7 days`),
+        el('p', { className: 'soft' }, `Each square is ${per === 1 ? 'one award' : `about ${per} awards`}. Select a week to see its awards.`),
+        el('div', { className: 'wall' }, weeks.map(w => el('button', { className: 'week', title: `${short(w.from)} to ${short(w.to)}: ${tally(w.rows, r => r.entity).slice(0, 3).map(([k, n]) => `${k} ${n}`).join(', ') || 'no awards'}`,
+          aria: { label: `${w.rows.length} awards, ${short(w.from)} to ${short(w.to)}` }, onclick: () => openAwards({ from: w.from, to: w.to }) },
+          el('b', {}, String(w.rows.length)), el('span', { className: 'stack' }, Array.from({ length: Math.ceil(w.rows.length / per) }, () => el('i'))), short(w.from))))),
+      el('div', { className: 'split' },
+        el('section', {}, el('h2', {}, 'Find an email for these winners'), el('p', { className: 'soft' }, `${count(todo.length)} companies have no email address yet. Most awards first.`),
+          el('ul', { className: 'todo' }, todo.slice(0, 6).map(c => el('li', {}, two(c.name, `${c.awards_won} award${c.awards_won === 1 ? '' : 's'}`), el('button', { onclick: () => { companyFilter.q = c.name; companyFilter.show = 'all'; go('Companies') }, aria: { label: `Add email for ${c.name}` } }, 'Add email'))))),
+        el('section', {}, el('h2', {}, 'Departments awarding most'), el('p', { className: 'soft' }, 'Awards in the last 13 weeks'), bars(tally(recent, r => r.entity), entity => openAwards({ ...since, entity }), 6))),
+      el('div', { className: 'split' },
+        el('section', {}, el('h2', {}, 'Top winning companies'), el('p', { className: 'soft' }, 'Awards in the last 13 weeks'), bars(tally(recent, r => r.company), q => openAwards({ ...since, q }), 6)),
+        el('section', {}, el('h2', {}, 'Categories'), el('p', { className: 'soft' }, 'Awards in the last 13 weeks'), bars(tally(recent, r => r.category), category => openAwards({ ...since, category })),
+          el('h2', { style: { marginTop: '28px' } }, 'Emails'), el('p', {}, `${sent('draft')} waiting for approval, ${sent('sent')} sent, ${companies.filter(c => c.status === 'opted_out').length} companies opted out. `,
+            el('button', { className: 'link', onclick: () => go('Emails') }, 'Open emails')))),
+      source()]
+  },
   async Awards() {
-    const box = el('div')
-    const search = el('input', { type: 'search' })
-    const fill = async () => {
-      const q = search.value, rows = await api(`awards?q=${encodeURIComponent(q)}`)
-      if (q !== search.value) return
-      box.replaceChildren(table(['First seen', 'Tender', 'Category', 'Procuring entity', 'Item', 'Winner', 'Bid number', '#Bid amount'],
-        rows.map(a => el('tr', {}, td(date(a.first_seen)), td(el('div', {}, a.tender_name, el('div', { className: 'soft' }, a.tender_number))), td(a.category),
-          td(el('div', {}, a.entity, el('div', { className: 'soft' }, a.location))), td(a.item_name || a.item_code),
-          td(el('div', {}, a.company, el('div', { className: 'soft' }, a.bidder === a.company ? '' : a.bidder))), td(a.bid_number), td(a.bid_amount, 'num'))),
-        q ? 'No awards match your search.' : 'No awards yet. Select "Get latest awards".'))
-    }
-    search.oninput = () => fill().catch(e => say(e.message, true))
-    await fill()
-    return [el('div', { className: 'bar' }, el('label', {}, 'Search tender, company or place', search)),
-      el('p', { className: 'soft' }, 'A bid amount may cover the whole bid, so do not add amounts across items. Awards marked "Not in open data" come from ',
-        el('a', { href: 'https://github.com/Vonter/blr-tenders-bids', target: '_blank', rel: 'noreferrer' }, 'blr-tenders-bids'), ' (ODbL): Bengaluru bodies only, without amounts.'), box]
+    return [...await filtered(rows => [el('p', {}, `${count(rows.length)} award${rows.length === 1 ? '' : 's'}`), ...awardTable(rows)], excel()), source()]
   },
   async Companies() {
-    const rows = await api('companies')
-    return [el('p', { className: 'soft' }, 'The portal does not publish email addresses. Find one the company published itself, and record where. Leave it blank if unsure.'),
-      table(['Company', '#Awards', 'Email', 'Where it came from', ''], rows.map(c => {
-        const on = c.status === 'active'
-        const email = el('input', { type: 'email', value: c.email ?? '', disabled: !on, aria: { label: `Email for ${c.name}` } })
-        const source = el('input', { value: c.email_source ?? '', disabled: !on, placeholder: 'Web page address', aria: { label: `Email source for ${c.name}` } })
-        const block = (status, label) => el('button', { onclick: () => confirm(`Mark ${c.name} as "${label}"? It can never be emailed again. This cannot be undone.`) &&
-          act(() => api('block', { id: c.id, status }), 'Company blocked.') }, label)
-        return el('tr', {}, td(el('div', {}, c.name, el('div', { className: 'soft' }, c.contact === c.name ? '' : c.contact),
-          el('a', { href: `https://www.google.com/search?q=${encodeURIComponent(`${c.name} contact email`)}`, target: '_blank', rel: 'noreferrer' }, 'Search the web'))),
-          td(c.awards_won, 'num'), td(email), td(source),
-          td(on ? el('div', { className: 'bar' }, el('button', { onclick: () => act(() => api('company', { id: c.id, email: email.value, email_source: source.value }), 'Saved.') }, 'Save'),
-            block('opted_out', 'Opted out'), block('bounced', 'Bounced')) : words(c.status)))
-      }), 'No companies yet. They appear when awards are collected.')]
+    const all = await api('companies'), box = el('div')
+    const kinds = { all: 'All', missing: 'No email yet', ready: 'Has an email', blocked: 'Blocked' }
+    const kind = c => (c.status !== 'active' ? 'blocked' : c.email ? 'ready' : 'missing')
+    const fill = () => {
+      const q = companyFilter.q.toLowerCase(), rows = all.filter(c => (companyFilter.show === 'all' || kind(c) === companyFilter.show) && `${c.name} ${c.contact ?? ''}`.toLowerCase().includes(q))
+      box.replaceChildren(el('p', {}, `${count(rows.length)} of ${count(all.length)} companies`), table(['Company', '#Awards', 'Email', 'Where it came from', ''], rows.slice(0, 300).map(row), 'No companies match.'),
+        rows.length > 300 ? el('p', { className: 'soft' }, 'Showing the first 300. Search to narrow the list.') : '')
+    }
+    const row = c => {
+      const on = c.status === 'active'
+      const email = el('input', { type: 'email', value: c.email ?? '', disabled: !on, aria: { label: `Email for ${c.name}` } })
+      const from = el('input', { value: c.email_source ?? '', disabled: !on, placeholder: 'Web page address', aria: { label: `Email source for ${c.name}` } })
+      const block = (status, label) => el('button', { onclick: () => confirm(`Mark ${c.name} as "${label}"? It can never be emailed again. This cannot be undone.`) &&
+        act(() => api('block', { id: c.id, status }), 'Company blocked.') }, label)
+      return el('tr', {}, td(el('div', {}, two(c.name, c.contact !== c.name && c.contact),
+        el('a', { href: `https://www.google.com/search?q=${encodeURIComponent(`${c.name} contact email`)}`, target: '_blank', rel: 'noreferrer' }, 'Search the web'))),
+        td(el('button', { className: 'link', onclick: () => openAwards({ q: c.name }), aria: { label: `Show ${c.awards_won} awards of ${c.name}` } }, String(c.awards_won)), 'num'), td(email), td(from),
+        td(on ? el('div', { className: 'bar', style: { margin: 0 } }, el('button', { className: 'main', onclick: () => act(() => api('company', { id: c.id, email: email.value, email_source: from.value }), 'Saved.') }, 'Save'),
+          block('opted_out', 'Opted out'), block('bounced', 'Bounced')) : words(c.status)))
+    }
+    fill()
+    return [el('div', { className: 'bar' }, el('label', {}, 'Search', el('input', { type: 'search', value: companyFilter.q, oninput: e => { companyFilter.q = e.target.value; fill() } })),
+      el('label', {}, 'Show', el('select', { onchange: e => { companyFilter.show = e.target.value; fill() } }, Object.entries(kinds).map(([value, text]) => el('option', { value, selected: value === companyFilter.show }, text))))),
+      el('p', { className: 'soft' }, 'The portal does not publish email addresses. Find one the company published itself, and record where. Leave it blank if unsure.'), box]
+  },
+  async Reports() {
+    const heading = () => [F.entity || 'All departments', F.category, F.from || F.to ? `${F.from ? date(F.from) : 'start'} to ${date(F.to || iso())}` : 'all dates', F.q && `matching "${F.q}"`].filter(Boolean).join(', ')
+    const figure = (label, value) => el('div', {}, el('dt', {}, label), el('dd', {}, value))
+    const print = el('button', { onclick: () => window.print() }, 'Print or save as PDF')
+    const month = m => new Date(`${m}-01T00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
+    return [...await filtered(rows => {
+      const departments = tally(rows, r => r.entity), companies = tally(rows, r => r.company), months = tally(rows, r => r.award_date.slice(0, 7)).sort((a, b) => a[0].localeCompare(b[0]))
+      const only = (key, value) => rows.filter(r => (r[key] || 'Not given') === value)
+      if (!rows.length) return [el('div', { className: 'scroll empty' }, 'No awards match these filters.')]
+      return [el('h2', {}, `Award report: ${heading()}`),
+        el('dl', { className: 'figures' }, figure('awards', count(rows.length)), figure('tenders', count(new Set(rows.map(r => r.tender_number)).size)), figure('winning companies', count(companies.length)), figure('total tender estimate', rupees(estimate(rows)))),
+        el('div', { className: 'split' },
+          el('section', {}, el('h2', {}, 'By month'), table(['Month', '#Awards', '#Tender estimate'], months.map(([m, n]) => el('tr', {}, td(month(m)), td(count(n), 'num'), td(rupees(estimate(rows.filter(r => r.award_date.startsWith(m)))), 'num'))))),
+          el('section', {}, el('h2', {}, 'Top 10 companies'), table(['Company', '#Awards', '#Tender estimate'], companies.slice(0, 10).map(([c, n]) => el('tr', {}, td(c), td(count(n), 'num'), td(rupees(estimate(only('company', c))), 'num')))))),
+        el('section', { style: { marginBottom: '32px' } }, el('h2', {}, 'By department'), table(['Department', '#Awards', '#Companies', '#Tender estimate'], departments.map(([d, n]) => {
+          const mine = only('entity', d)
+          return el('tr', {}, td(d), td(count(n), 'num'), td(count(new Set(mine.map(r => r.company)).size), 'num'), td(rupees(estimate(mine)), 'num'))
+        }))), el('h2', {}, 'Awards'), ...awardTable(rows)]
+    }, el('div', { className: 'bar', style: { margin: 0 } }, excel(), print)), source()]
   },
   async Emails() {
     const rows = await api('emails'), picked = new Set()
@@ -143,9 +291,8 @@ const views = {
         const open = ['draft', 'failed'].includes(e.status) && e.company_status === 'active'
         return el('tr', {}, td(open ? el('input', { type: 'checkbox', aria: { label: `Select email to ${e.company}` }, onchange: ev => {
             ev.target.checked ? picked.add(e.id) : picked.delete(e.id); approve.disabled = !picked.size || !canSend } }) : ''),
-          td(el('div', {}, e.company, el('div', { className: 'soft' }, e.to_email))),
-          td(el('details', {}, el('summary', {}, e.subject), el('pre', {}, e.body))),
-          td(el('div', {}, words(e.status), el('div', { className: 'soft' }, [date(e.sent_on), e.result].filter(Boolean).join(' · ')))),
+          td(two(e.company, e.to_email)), td(el('details', {}, el('summary', {}, e.subject), el('pre', {}, e.body))),
+          td(two(words(e.status), [date(e.sent_on), e.result].filter(Boolean).join(', '))),
           td(open ? el('button', { onclick: () => act(() => api('reject', { id: e.id }), 'Draft rejected.') }, 'Reject') : ''))
       }), 'No drafts yet. Add company emails and fill in Settings, then select "Create drafts".')]
   },
@@ -158,51 +305,72 @@ const views = {
     const s = await api('settings')
     const fields = { campaign: 'Campaign name (each company gets one email per campaign)', customer_company: 'Your company', offer: 'What you offer: "helps suppliers with …"',
       sender_name: 'Sender name', sender_phone: 'Sender phone', sender_address: 'Sender postal address' }
-    return [el('form', { className: 'grid card', onsubmit: ev => { ev.preventDefault(); act(() => api('settings', Object.fromEntries(new FormData(ev.target))), 'Settings saved.') } },
-      el('h2', {}, 'Email details'), ...Object.entries(fields).map(([name, label]) => el('label', {}, label, el('input', { name, value: s[name] ?? '', required: true }))),
+    return [el('form', { className: 'grid panel', onsubmit: ev => { ev.preventDefault(); act(() => api('settings', Object.fromEntries(new FormData(ev.target))), 'Settings saved.') } },
+      el('h2', {}, 'Email details'), Object.entries(fields).map(([name, label]) => el('label', {}, label, el('input', { name, value: s[name] ?? '', required: true }))),
       el('div', {}, el('button', { className: 'main' }, 'Save settings')))]
   },
 }
+const companyFilter = { q: '', show: 'all' }
 
-let current = 'Awards'
+let current = 'Dashboard'
 async function show() {
   const name = current, content = await views[name]()
-  if (name === current) $('#view').replaceChildren(...content.filter(Boolean))
+  if (name !== current) return
+  $('#view').replaceChildren(...content.filter(Boolean))
+  // On a narrow screen, start at the newest week.
+  if ($('.wall')) $('.wall').scrollLeft = 1e4
 }
-for (const name of Object.keys(views)) $('nav').append(el('button', { onclick: ev => {
+function go(name) {
   current = name; say()
-  document.querySelectorAll('nav button').forEach(b => b.removeAttribute('aria-current'))
-  ev.target.setAttribute('aria-current', 'page')
+  document.querySelectorAll('nav button').forEach(b => (b.textContent === name ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')))
+  scrollTo(0, 0)
   show().catch(e => say(e.message, true))
-} }, name))
+}
+for (const name of Object.keys(views)) $('nav').append(el('button', { onclick: () => go(name) }, name))
 
 $('#run').onclick = () => act(() => api('run', {}), '').then(poll)
-$('#import').onclick = ev => {
-  ev.target.disabled = true; say('Getting the latest awards. This takes a few seconds.')
-  act(() => api('import', {}), r => `${r.added} new award(s) from ${r.found} recently awarded tenders.`).finally(() => { ev.target.disabled = false })
-}
 $('#stop').onclick = () => act(() => api('stop', {}), '')
+$('#import').onclick = () => act(() => api('import', {}), 'Getting the latest awards. This can take a minute.').then(poll)
+$('#logout').onclick = () => api('logout', {}).then(poll).catch(e => say(e.message, true))
+$('#login').onsubmit = ev => {
+  ev.preventDefault()
+  api('login', { password: $('#password').value }).then(() => { $('#password').value = ''; say(); return poll() }).catch(e => say(e.message, true))
+}
 $('#captchaForm').onsubmit = ev => {
   ev.preventDefault()
   api('captcha', { text: $('#captchaText').value }).then(() => { $('#captchaText').value = '' }).catch(e => say(e.message, true))
 }
-let last
+
+function signedIn(yes) {
+  if ($('nav').hidden !== yes) return
+  $('nav').hidden = !yes; $('#actions').hidden = !yes; $('#login').hidden = yes
+  if (yes) go(current); else { $('#view').replaceChildren(); $('#captcha').hidden = true; $('#password').focus() }
+}
+let last, importing = false
 async function poll() {
   try {
     const s = await api('state')
     canSend = s.canSend
-    $('#status').textContent = s.saveError ?? s.message
-    $('#run').hidden = s.status !== 'idle'; $('#stop').hidden = s.status === 'idle'
+    signedIn(true)
+    $('#logout').hidden = !s.login
+    $('#status').textContent = s.saveError ?? (s.importing ? 'Getting the latest awards' : s.status === 'idle' && s.message === 'Ready to run.' ? '' : s.message)
+    $('#run').hidden = s.status !== 'idle'; $('#stop').hidden = s.status === 'idle'; $('#import').disabled = s.importing
     const waiting = s.status === 'captcha'
     if (waiting) $('#shot').src = `/api/captcha.png?${Date.now()}`
     if (waiting && $('#captcha').hidden) { $('#captcha').hidden = false; $('#captchaText').focus() }
     if (!waiting) $('#captcha').hidden = true
-    if (last && last !== s.message && ['Awards', 'History'].includes(current) && !$('#view').contains(document.activeElement)) show().catch(() => {})
+    const imported = importing && !s.importing
+    importing = s.importing
+    if (imported) await show()
+    else if (last && last !== s.message && ['Dashboard', 'Awards', 'History'].includes(current) && !$('#view').contains(document.activeElement)) await show()
+    if (imported) say(s.importMessage)
     last = s.message
-  } catch { $('#status').textContent = 'The app is not running. Start it again, then reload this page.' }
+  } catch (e) {
+    if (e instanceof LoggedOut) { $('#status').textContent = ''; signedIn(false); if ($('nav').hidden) $('#login').hidden = false }
+    else $('#status').textContent = 'Waking the server. This can take a minute.'
+  }
 }
-await poll()
-$('nav button').click()
-setInterval(poll, 2000)
+// One request at a time: a sleeping server can take a minute to answer.
+for (;;) { await poll(); await new Promise(r => setTimeout(r, document.hidden ? 10000 : 2000)) }
 </script>
 </html>

@@ -29,9 +29,15 @@ It is one volunteer's project and could stop at any time. A run that finds nothi
 1. Select **New > Blueprint** and choose this repository. Render reads `render.yaml`.
 2. When it asks for `FIREBASE_KEY`, paste everything in the JSON file.
 3. After the deploy, open the service's **Environment** page and copy `APP_PASSWORD`.
-4. Open the service's address. Enter any user name and that password.
+4. Open the service's address. Log in with that password.
 
 First check there: select **Collect from KPPP**. If History shows a connection error, the portal does not answer Render's servers.
+
+**Netlify (optional: a second address for the page)**
+1. In Netlify, select **Add new site > Import an existing project** and choose this repository.
+2. Leave every setting as it is, because `netlify.toml` holds them, and deploy. No variables or keys belong there.
+
+Netlify serves the page and passes data requests on to Render. If the Render address changes, change it in `netlify.toml`.
 
 **Limits of the free plans**
 - Render stops the app after 15 minutes without a visitor, and the next visit takes about a minute. The daily import then runs when someone opens the app.
@@ -56,17 +62,17 @@ Open http://localhost:3000. Without `APP_PASSWORD` the app answers only on that 
 
 ## API
 
-Same address and password as the web page (HTTP Basic). Send POST bodies as JSON; use `{}` when there is nothing to send.
+Same address and password as the web page. Send the password as HTTP Basic, with any user name. Send POST bodies as JSON; use `{}` when there is nothing to send.
 
 | Request | Does |
 |---|---|
-| `POST /api/import` | Fetches the open dataset; answers `{found, added, skipped, failed}` |
+| `POST /api/import` | Starts fetching the open dataset; `importing` and `importMessage` in `/api/state` tell how it went |
 | `POST /api/run`, `POST /api/stop` | Starts or stops a KPPP collection |
 | `GET /api/state` | Progress; `status` is `captcha` when one is waiting |
 | `GET /api/captcha.png`, `POST /api/captcha` `{"text":"..."}` | Shows the captcha to a person, and passes on their answer |
-| `GET /api/awards?q=road&limit=100` | Awards, newest first (500 unless `limit` is given) |
+| `GET /api/awards?q=road&limit=100` | Awards, newest first (500 unless `limit` is given). Also `from` and `to` (`YYYY-MM-DD`), `entity` and `category` |
 | `GET /api/companies`, `GET /api/runs` | Companies and run history |
-| `GET /awards.xlsx` | The Excel workbook |
+| `GET /awards.xlsx` | The Excel workbook; the same filters narrow its Awards sheet |
 
 ```powershell
 curl.exe -u nag:PASSWORD "https://YOUR-APP.onrender.com/api/awards?limit=100"

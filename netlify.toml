@@ -1,0 +1,22 @@
+# Netlify serves the page; every data request goes on to the backend on Render.
+[build]
+  publish = "web-app/public"
+
+[[redirects]]
+  from = "/api/*"
+  to = "https://kpp-lead-generator.onrender.com/api/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/awards.xlsx"
+  to = "https://kpp-lead-generator.onrender.com/awards.xlsx"
+  status = 200
+  force = true
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "same-origin"

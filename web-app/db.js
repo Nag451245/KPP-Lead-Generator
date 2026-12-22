@@ -15,6 +15,7 @@ export function openDb(file) {
       grp TEXT NOT NULL, item_code TEXT NOT NULL, item_name TEXT, quantity TEXT,
       bidder_raw TEXT NOT NULL, bidder TEXT, company_id INTEGER NOT NULL REFERENCES companies(id),
       bid_number TEXT NOT NULL, bid_amount TEXT, negotiated_amount TEXT,
+      awarded TEXT, est_value INTEGER,
       UNIQUE (portal, tender_number, grp, item_code, bid_number));
     CREATE TABLE IF NOT EXISTS tenders_done (
       portal TEXT NOT NULL, tender_number TEXT NOT NULL, done_on TEXT NOT NULL,
@@ -31,6 +32,9 @@ export function openDb(file) {
       status TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '');
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `)
+  // Databases made before these columns existed.
+  const have = db.prepare('PRAGMA table_info(awards)').all().map(c => c.name)
+  for (const c of ['awarded TEXT', 'est_value INTEGER']) if (!have.includes(c.split(' ')[0])) db.exec(`ALTER TABLE awards ADD COLUMN ${c}`)
   recover(db)
   return db
 }
@@ -82,15 +86,18 @@ export function saveAward(db, a) {
   try {
     db.prepare('INSERT INTO companies (key, name, contact) VALUES (?, ?, ?) ON CONFLICT (key) DO NOTHING').run(key, company, person)
     const { id } = db.prepare('SELECT id FROM companies WHERE key = ?').get(key)
+    // The portal's bidder pages show no award date or estimate, so keep what is already known about the tender.
+    const known = db.prepare('SELECT awarded, est_value FROM awards WHERE portal = ? AND tender_number = ? LIMIT 1').get(a.portal, tidy(a.tender_number))
     // Full details read from the portal replace the open dataset's short version.
     if (a.bid_number !== NO_BID) db.prepare('DELETE FROM awards WHERE portal = ? AND tender_number = ? AND bid_number = ?').run(a.portal, tidy(a.tender_number), NO_BID)
     const { changes } = db.prepare(`INSERT INTO awards (first_seen, portal, tender_number, tender_name, category, entity, location,
-        published, closing, grp, item_code, item_name, quantity, bidder_raw, bidder, company_id, bid_number, bid_amount, negotiated_amount)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        published, closing, grp, item_code, item_name, quantity, bidder_raw, bidder, company_id, bid_number, bid_amount, negotiated_amount, awarded, est_value)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT (portal, tender_number, grp, item_code, bid_number) DO NOTHING`)
       .run(now(), a.portal, tidy(a.tender_number), tidy(a.tender_name), a.category ?? '', tidy(a.entity), tidy(a.location),
         tidy(a.published), tidy(a.closing), tidy(a.grp), tidy(a.item_code) || tidy(a.item_name), tidy(a.item_name), tidy(a.quantity),
-        a.bidder_raw, person, id, tidy(a.bid_number), tidy(a.bid_amount), tidy(a.negotiated_amount))
+        a.bidder_raw, person, id, tidy(a.bid_number), tidy(a.bid_amount), tidy(a.negotiated_amount),
+        a.awarded ?? known?.awarded ?? null, a.est_value ?? known?.est_value ?? null)
     db.exec('COMMIT')
     return changes === 1
   } catch (e) {
@@ -99,10 +106,14 @@ export function saveAward(db, a) {
   }
 }
 
-export const listAwards = (db, q = '', limit = -1) => db.prepare(`
-  SELECT a.*, c.name AS company FROM awards a JOIN companies c ON c.id = a.company_id
-  WHERE instr(lower(a.tender_number || ' ' || a.tender_name || ' ' || a.entity || ' ' || a.location || ' ' || c.name || ' ' || a.bidder || ' ' || a.item_name), lower(?)) > 0
-  ORDER BY a.id DESC LIMIT ?`).all(q, limit)
+// award_date is a YYYY-MM-DD day. Awards read from the portal have no award date, so the day we first saw them stands in.
+const AWARD_DATE = "coalesce(a.awarded, substr(a.first_seen, 1, 10))"
+export const listAwards = (db, { q = '', from = '', to = '', entity = '', category = '' } = {}, limit = -1) => db.prepare(`
+  SELECT a.*, ${AWARD_DATE} AS award_date, c.name AS company FROM awards a JOIN companies c ON c.id = a.company_id
+  WHERE instr(lower(a.tender_number || ' ' || a.tender_name || ' ' || a.entity || ' ' || a.location || ' ' || c.name || ' ' || a.bidder || ' ' || a.item_name), lower(:q)) > 0
+    AND (:from = '' OR ${AWARD_DATE} >= :from) AND (:to = '' OR ${AWARD_DATE} <= :to)
+    AND (:entity = '' OR a.entity = :entity) AND (:category = '' OR a.category = :category)
+  ORDER BY award_date DESC, a.id DESC LIMIT :limit`).all({ q, from, to, entity, category, limit })
 
 export const listCompanies = db => db.prepare(`
   SELECT c.*, (SELECT count(*) FROM awards a WHERE a.company_id = c.id) AS awards_won

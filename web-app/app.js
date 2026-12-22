@@ -1,18 +1,27 @@
 import http from 'node:http'
-import { createHash, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { getSettings, listAwards, listCompanies, listEmails, listRuns, now } from './db.js'
 import { REQUIRED, approveAndSend, createDrafts, isEmail } from './emails.js'
 import { workbook } from './excel.js'
+import { importState } from './open-data.js'
 
 const PAGE = new URL('./public/index.html', import.meta.url)
 // shortcut: the screen shows the newest 500 awards, add paging when searching is not enough. Excel has them all.
 const SCREEN_LIMIT = 500
 
+const SESSION_DAYS = 30
 const hash = s => createHash('sha256').update(s).digest()
-// HTTP Basic login. Any user name works; only the password is checked.
-const loggedIn = (header, password) => timingSafeEqual(
-  hash(Buffer.from((header ?? '').replace(/^Basic /i, ''), 'base64').toString().replace(/^[^:]*:/, '')), hash(password))
+const same = (a, b) => timingSafeEqual(hash(a), hash(b))
+// The login cookie is its end time plus a signature made with the password, so changing the password logs everyone out.
+const sign = (end, password) => `${end}.${createHmac('sha256', password).update(String(end)).digest('hex')}`
+function hasSession(cookies, password) {
+  const value = /(?:^|;\s*)session=([^;]*)/.exec(cookies ?? '')?.[1] ?? '', end = value.split('.')[0]
+  return Number(end) > Date.now() && same(value, sign(end, password))
+}
+// Programs may send the password with each request instead (HTTP Basic, any user name).
+const basicPassword = header => Buffer.from(header.replace(/^Basic /i, ''), 'base64').toString().replace(/^[^:]*:/, '')
+const filters = url => Object.fromEntries(['q', 'from', 'to', 'entity', 'category'].map(k => [k, url.searchParams.get(k) ?? '']))
 
 async function readJson(req) {
   let body = ''
@@ -24,6 +33,13 @@ async function readJson(req) {
 }
 
 export function createApp({ db, collector, mailer, password, importAwards, persist = async () => {}, saveError = () => null }) {
+  // Wrong passwords are answered one at a time, half a second apart, which makes guessing hopeless.
+  let guesses = Promise.resolve()
+  const rightPassword = async given => {
+    if (same(given, password)) return true
+    await (guesses = guesses.then(() => new Promise(r => setTimeout(r, 500))))
+    return false
+  }
   const activeCompany = id => {
     const c = db.prepare('SELECT * FROM companies WHERE id = ?').get(id)
     if (!c) throw new Error('Company not found')
@@ -32,11 +48,11 @@ export function createApp({ db, collector, mailer, password, importAwards, persi
   }
 
   const get = {
-    '/api/state': () => ({ ...collector.state, canSend: !!mailer, saveError: saveError() }),
+    '/api/state': () => ({ ...collector.state, canSend: !!mailer, saveError: saveError(), login: !!password, ...importState }),
     '/api/awards': url => {
       const limit = Number(url.searchParams.get('limit') ?? SCREEN_LIMIT)
       if (!Number.isInteger(limit) || limit < 1) throw new Error('limit must be a whole number above 0')
-      return listAwards(db, url.searchParams.get('q') ?? '', limit)
+      return listAwards(db, filters(url), limit)
     },
     '/api/companies': () => listCompanies(db),
     '/api/emails': () => listEmails(db),
@@ -46,7 +62,8 @@ export function createApp({ db, collector, mailer, password, importAwards, persi
 
   const post = {
     '/api/run': () => { collector.start() },
-    '/api/import': () => importAwards(),
+    // Runs in the background, because Netlify gives up on a request after 26 seconds. /api/state tells when it is done.
+    '/api/import': () => { importAwards().catch(() => {}) },
     '/api/stop': () => collector.stop(),
     '/api/captcha': b => collector.answer(b.text),
     '/api/company': b => {
@@ -78,11 +95,20 @@ export function createApp({ db, collector, mailer, password, importAwards, persi
     const json = (status, value) => send(status, 'application/json', JSON.stringify(value ?? {}))
     try {
       if (req.url === '/healthz') return json(200, { ok: true })
+      const url = new URL(req.url, 'http://localhost')
+      // The page itself holds no data, so it may be read by anyone. Everything else needs the login.
+      if (req.method === 'GET' && url.pathname === '/' && password) return send(200, 'text/html; charset=utf-8', readFileSync(PAGE))
       // Without a password the app answers this PC only: other host names and cross-site forms are refused.
       if (password) {
-        if (!loggedIn(req.headers.authorization, password)) return send(401, 'application/json', '{"error":"Log in first"}', { 'www-authenticate': 'Basic realm="Tender award leads", charset="UTF-8"' })
+        const cookie = (value, seconds) => ({ 'set-cookie': `session=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${seconds}${req.headers['x-forwarded-proto']?.startsWith('https') ? '; Secure' : ''}` })
+        if (req.method === 'POST' && url.pathname === '/api/login') {
+          if (!(await rightPassword(String((await readJson(req)).password ?? '')))) return json(401, { error: 'That password is not right' })
+          return send(200, 'application/json', '{}', cookie(sign(Date.now() + SESSION_DAYS * 86400000, password), SESSION_DAYS * 86400))
+        }
+        if (req.method === 'POST' && url.pathname === '/api/logout') return send(200, 'application/json', '{}', cookie('', 0))
+        const basic = req.headers.authorization
+        if (!hasSession(req.headers.cookie, password) && !(basic && await rightPassword(basicPassword(basic)))) return json(401, { error: 'Log in first' })
       } else if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host ?? '')) return json(403, { error: 'Open this app on the PC it runs on' })
-      const url = new URL(req.url, 'http://localhost')
       if (req.method === 'GET') {
         if (url.pathname === '/') return send(200, 'text/html; charset=utf-8', readFileSync(PAGE))
         if (url.pathname === '/api/captcha.png') {
@@ -90,7 +116,7 @@ export function createApp({ db, collector, mailer, password, importAwards, persi
           return image ? send(200, 'image/png', image) : json(404, { error: 'No captcha is waiting' })
         }
         if (url.pathname === '/awards.xlsx') return send(200, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-          await workbook(db), { 'content-disposition': `attachment; filename="tender-awards-${new Date().toLocaleDateString('en-CA')}.xlsx"` })
+          await workbook(db, filters(url)), { 'content-disposition': `attachment; filename="tender-awards-${new Date().toLocaleDateString('en-CA')}.xlsx"` })
         if (get[url.pathname]) return json(200, get[url.pathname](url))
       }
       if (req.method === 'POST' && post[url.pathname]) {
