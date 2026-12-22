@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "KPPP award collector",
-  "version": "1.1",
+  "version": "1.2",
   "description": "Reads the winners of awarded KPPP tenders for your products and sends them to your Tender award leads app.",
   "permissions": ["storage"],
   "host_permissions": ["https://kppleadgenerator.netlify.app/*"],

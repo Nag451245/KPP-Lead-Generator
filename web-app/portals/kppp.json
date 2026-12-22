@@ -24,6 +24,7 @@
     "tooltip": ":text-matches('View Selected Bidder', 'i')"
   },
   "tables": { "results": "Tender Number", "groups": "Group Name", "items": "Item Code", "bidders": "Bidder Name" },
+  "icons": { "results": "Actions", "groups": "View Items", "items": "View Selected Bidder" },
   "resultColumns": {
     "tender_number": ["Tender Number"],
     "tender_name": ["Tender Name"],

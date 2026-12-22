@@ -61,18 +61,22 @@ test('extension: one captcha, every winner, sent to the app', { timeout: 120000 
   const [run] = listRuns(db)
   assert.deepEqual([run.status, run.found, run.added, run.skipped, run.failed, run.notes], ['finished', 6, 6, 3, 0, ''])
   const a = listAwards(db).find(a => a.tender_number === 'RDPR/1' && a.item_code === 'LP-1001' && a.bid_number === 'B2')
+  // The pop-up first shows the previous item's winner; that one must not be saved for this item.
+  assert.deepEqual(listAwards(db).filter(a => a.item_code === 'NMT023').map(a => a.bid_number), ['B1'])
+  const lump = listAwards(db).find(a => a.tender_number === 'BNU/3')
+  assert.deepEqual([lump.item_name, lump.company, lump.bid_amount], ['Printers and monitoring of roads', 'ROADCO', '7.00'])
   assert.deepEqual([a.item_name, a.company, a.bidder, a.bid_amount, a.est_value, a.grp, a.category], ['LAPTOPS', 'ASHA TRADERS', 'ASHA RAO', '50000.00', 212672, 'Default', 'Goods'])
 })
 
 test('extension: carries on after silent logouts, over several pages, with unnamed icons', { timeout: 120000 }, async t => {
-  const { db, page, portal, logIn } = await setUp(t, { many: 7, limit: 3, notice: false, named: false }, 'scanner')
+  const { db, page, portal, logIn } = await setUp(t, { many: 10, limit: 4, notice: false, named: false }, 'scanner')
   await logIn()
   await page.goto(portal)
   await press(page)
   assert.equal(await untilFinished(db, page), 3)
   const [run] = listRuns(db)
-  assert.deepEqual([run.status, run.found, run.added, run.failed, run.notes], ['finished', 7, 7, 0, ''])
-  assert.equal(new Set(listAwards(db).map(a => a.tender_number)).size, 7)
+  assert.deepEqual([run.status, run.found, run.added, run.failed, run.notes], ['finished', 10, 10, 0, ''])
+  assert.equal(new Set(listAwards(db).map(a => a.tender_number)).size, 10)
 })
 
 // Requests: 1 laptop search, 2 its tender, 3 printer search, 4 and 5 its tenders. Two breaks in a row, then one while reading.

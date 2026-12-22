@@ -52,7 +52,9 @@ function xpath(query, from = document) {
   const found = document.evaluate(query, from, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null)
   return Array.from({ length: found.snapshotLength }, (_, i) => found.snapshotItem(i)).filter(isVisible)
 }
-const table = name => xpath(`//table[(thead|tbody)/tr[1]/*[normalize-space(.)='${cfg.tables[name]}']]`)[0]
+// KPPP ends every column heading with a no-break space, which XPath does not count as a space.
+const heading = text => `*[normalize-space(translate(., '\u00a0', ' '))='${text}']`
+const table = name => xpath(`//table[(thead|tbody)/tr[1]/${heading(cfg.tables[name])}]`)[0]
 const field = name => xpath(`//text()[translate(normalize-space(.), '*:\u00a0 ', '')='${cfg.fields[name].replaceAll(' ', '')}']/following::*[self::input[not(@type='hidden')] or self::select][1]`)[0]
 const regex = selector => { const [, body, flags] = /^text=\/(.*)\/(\w*)$/.exec(selector); return new RegExp(body, flags) }
 const headers = t => [...t.rows[0].cells].map(h => clean(h.innerText))
@@ -62,7 +64,8 @@ function pick(t, row, columns) {
   const heads = headers(t).map(h => h.toLowerCase())
   return Object.fromEntries(Object.entries(columns).map(([f, names]) => [f, clean(row.cells[heads.findIndex(h => names.some(n => n.toLowerCase() === h))]?.innerText).replace(/^-+$/, '')]))
 }
-const icons = row => [...row.cells[row.cells.length - 1].querySelectorAll('button, a, i, img, svg, mat-icon, span')].filter(isVisible)
+// The table may have an empty extra column at the end, so the cell is found by its heading.
+const icons = (name, row) => xpath(`./td[position() = count(ancestor::table[1]/*/tr[1]/${heading(cfg.icons[name])}/preceding-sibling::*) + 1]//*[self::button or self::a or self::i or self::img or self::svg or self::span]`, row)
 const closeAfter = t => xpath("following::*[self::button or self::a or self::input][normalize-space(.)='Close' or @value='Close']", t)[0]
 
 const fire = (e, ...types) => types.forEach(type => e.dispatchEvent(new MouseEvent(type, { bubbles: !/enter/.test(type), cancelable: true, view: window })))
@@ -120,11 +123,18 @@ async function search(category, { name = '', number = '' }) {
   await choose('category', category)
   await choose('status', cfg.status)
   if (!field('tenderName')) await click([...document.querySelectorAll('a, button, span, p, div, h1, h2, h3, h4, h5, h6, label')].filter(e => isVisible(e) && regex(cfg.selectors.advancedSearch).test(e.innerText) && e.innerText.length < 40).at(-1), 'Advanced Search')
+  // KPPP keeps the page number for the next search, so go back to the first page before it.
+  const first = table('results') && pager('1')
+  if (first) await click(first)
   type(field('tenderNumber'), number)
   type(await waitFor(() => field('tenderName'), 'The Tender Name box'), name)
   await click(xpath(cfg.selectors.search.replace('xpath=', ''))[0], 'Search button')
+  // Zero results must be KPPP's answer, never a table that could not be read.
+  await waitFor(() => results().length || (table('results') && regex(cfg.selectors.noResults).test(table('results').innerText)), 'A results table that can be read')
 }
 const results = () => { const t = table('results'); return t ? ownRows(t).map(row => ({ row, tender: pick(t, row, cfg.resultColumns) })) : [] }
+// The arrow is drawn by the page's styling, so it has no text of its own.
+const arrow = () => xpath("following::li[contains(@class, 'pagination-next')]", table('results'))[0]
 const pager = text => xpath(`(.//*[self::a or self::button or self::li[not(.//a or .//button)]] | following::*[self::a or self::button or self::li[not(.//a or .//button)]])[normalize-space(.)='${text}' or normalize-space(.)='page ${text}']`, table('results'))[0]
 
 // Each product's tenders are read before the next product is searched, so results reach the app early.
@@ -156,10 +166,9 @@ async function findTenders(job) {
     run.tenders.push(...wanted.map(t => ({ ...t, category })))
     store.save(run)
     if (stop) break
-    // The arrow is only for numbers not on screen yet, because it could also mean "last page".
-    const next = pager(number) ?? pager('»')
+    const next = pager(number) ?? arrow()?.querySelector('a')
     if (!next || next.closest('[disabled], [aria-disabled=true], .disabled')) {
-      if (!next && number === 2 && tenders.length >= 20) run.notes.push(`"${word}": no page numbers were found, so only the first page was checked.`)
+      if (!arrow() && number === 2 && tenders.length >= 20) run.notes.push(`"${word}": no page numbers were found, so only the first page was checked.`)
       break
     }
     await click(next)
@@ -173,13 +182,13 @@ async function findTenders(job) {
 async function openBidders(row) {
   const named = scope => [...scope.querySelectorAll(cfg.selectors.viewBidders)]
   if (named(row)[0]) return click(named(row)[0])
-  const dots = icons(row).at(-1)
+  const dots = icons('results', row).at(-1)
   if (!dots) throw new Error('No Actions icons for this tender')
   await click(dots)
   const opened = named(row)[0] ?? named(document).find(isVisible)
   if (opened) return click(opened)
   // The icon has no readable name: point at each one until its tooltip appears.
-  for (const icon of icons(row)) {
+  for (const icon of icons('results', row)) {
     hover(icon)
     await sleep(500)
     if (/View Selected Bidder/i.test(document.body.innerText)) return click(icon)
@@ -194,26 +203,34 @@ async function readWinners(tender) {
   const found = results().find(r => r.tender.tender_number === number)
   if (!found) throw new Error('A search for its number did not find it')
   await openBidders(found.row)
-  await waitFor(() => table('groups'), 'The Selected Bidders page')
+  const rows = name => table(name) ? ownRows(table(name)) : []
+  await waitFor(() => rows('groups').length || rows('bidders').length, 'The Selected Bidders page')
   // Winners must never be saved under another tender.
   const shown = clean(document.body.innerText), at = shown.indexOf(number)
   if (at < 0 || /[\w/-]/.test(shown[at + number.length] ?? '')) throw new Error('KPPP opened a different tender')
-  const winners = [], groupRows = () => ownRows(table('groups'))
+  // A lump sum tender has one winner for everything and no list of items.
+  if (!table('groups')) return rows('bidders').map(r => ({ item_name: tender.tender_name, ...pick(table('bidders'), r, cfg.bidderColumns) }))
+  const winners = [], groupRows = () => rows('groups')
   for (let g = 0; g < groupRows().length; g++) {
     const group = pick(table('groups'), groupRows()[g], cfg.groupColumns)
-    if (!table('items')) await click(icons(groupRows()[g]).at(-1), 'arrow for the group')
-    await waitFor(() => table('items'), 'The list of items')
+    if (!table('items')) await click(icons('groups', groupRows()[g]).at(-1), 'arrow for the group')
+    await waitFor(() => rows('items').length, 'The list of items')
     for (let i = 0; i < ownRows(table('items')).length; i++) {
       const row = ownRows(table('items'))[i], item = pick(table('items'), row, cfg.itemColumns)
-      await click(icons(row).at(-1), 'bidder icon for the item')
-      const bidders = await waitFor(() => table('bidders'), 'The bidder pop-up')
+      const { dataset } = document.documentElement
+      delete dataset.leadsStatus
+      await click(icons('items', row).at(-1), 'bidder icon for the item')
+      // Until KPPP answers, the pop-up shows the previous item's winner.
+      if (Number(dataset.leadsOpen) > 0 || Number(dataset.leadsStatus) >= 400) throw new Error('KPPP did not send the bidders of an item')
+      await waitFor(() => rows('bidders').length, 'The bidder pop-up')
+      const bidders = table('bidders')
       winners.push(...ownRows(bidders).map(r => ({ ...item, ...group, ...pick(bidders, r, cfg.bidderColumns) })))
       await click(closeAfter(bidders), 'Close button')
       await waitFor(() => !table('bidders'), 'The page behind the pop-up')
     }
     // Closed again, so the next group's items are the only ones on screen.
     if (g < groupRows().length - 1) {
-      await click(icons(groupRows()[g]).at(-1), 'arrow for the group')
+      await click(icons('groups', groupRows()[g]).at(-1), 'arrow for the group')
       await waitFor(() => !table('items'), 'The closed group')
     }
   }
