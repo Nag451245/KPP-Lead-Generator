@@ -10,7 +10,7 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-node -e "process.exit(+process.versions.node.split('.')[0] < 24)"
+node -e "process.exit(parseInt(process.versions.node) < 24 ? 1 : 0)"
 if errorlevel 1 (
   echo Node.js is too old. Install version 24 or later from https://nodejs.org, then try again.
   pause
