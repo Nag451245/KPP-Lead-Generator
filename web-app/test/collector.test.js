@@ -2,10 +2,12 @@ import { describe, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createCollector } from '../collector.js'
-import { listAwards, listRuns, openDb } from '../db.js'
+import { listAwards, listRuns, openDb as open } from '../db.js'
 import { startMock } from './mock-portal.js'
 
 const config = JSON.parse(readFileSync(new URL('../portals/kppp.json', import.meta.url), 'utf8'))
+// No product list: these tests read every tender.
+const openDb = (file, products = '') => { const db = open(file); db.prepare("INSERT INTO settings VALUES ('products', ?)").run(products); return db }
 const until = async (ok, ms = 20000) => { for (const end = Date.now() + ms; !ok();) { if (Date.now() > end) throw new Error('Timed out'); await new Promise(r => setTimeout(r, 50)) } }
 
 // Plays the person: answers each captcha once and returns how many there were.
@@ -75,5 +77,17 @@ describe('collector', { concurrency: 3 }, () => {
     const c = createCollector(openDb(':memory:'), { ...config, url: mock.url, pauseMs: 20, waitMs: 1500 }, { headless: true })
     await runToEnd(c)
     assert.match(c.state.message, /ended 3 sessions in a row/)
+  })
+
+  test('collector opens only tenders for the chosen products', { timeout: 60000 }, async t => {
+    const mock = await startMock()
+    t.after(mock.close)
+    const db = openDb(':memory:', 'laptop, keyboard'), c = createCollector(db, { ...config, url: mock.url, pauseMs: 20 }, { headless: true })
+    await runToEnd(c)
+    assert.equal(c.state.message, 'Finished: 5 found, 3 new awards, 4 skipped, 0 failed.')
+    assert.deepEqual([...new Set(listAwards(db).map(a => a.tender_name))], ['Laptops'])
+    db.exec("UPDATE settings SET value = 'printer'")
+    await runToEnd(c)
+    assert.equal(listAwards(db).length, 4)
   })
 })

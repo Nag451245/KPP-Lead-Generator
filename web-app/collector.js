@@ -1,6 +1,6 @@
 import { chromium } from 'playwright-core'
 import { kppp } from './portals/kppp.js'
-import { now, parseDate, saveAward } from './db.js'
+import { getSettings, isProduct, now, parseDate, saveAward } from './db.js'
 
 class Stop extends Error {}
 class SessionEnded extends Error {}
@@ -83,13 +83,15 @@ export function createCollector(db, cfg, { headless = false } = {}) {
 
   async function readList(category, c, seen, lostOn) {
     const oldest = new Date(Date.now() - cfg.windowDays * 86400000)
+    const { products } = getSettings(db)
     const done = db.prepare('SELECT 1 FROM tenders_done WHERE portal = ? AND tender_number = ?')
     for await (const tenders of adapter.list(category)) {
       worked = true
       for (const tender of tenders) {
         if (seen.has(tender.tender_number)) continue
         const closing = parseDate(tender.closing)
-        if ((closing && closing < oldest) || done.get(cfg.id, tender.tender_number)) { seen.add(tender.tender_number); c.found++; c.skipped++; c.save(); continue }
+        // Other products are skipped but not marked as done, so changing the product list later picks them up.
+        if (!isProduct(tender.tender_name, products) || (closing && closing < oldest) || done.get(cfg.id, tender.tender_number)) { seen.add(tender.tender_number); c.found++; c.skipped++; c.save(); continue }
         set('running', `${category}: reading ${tender.tender_number}`)
         try {
           await adapter.winners(tender, w => { if (saveAward(db, { ...w, portal: cfg.id, category })) c.added++ })
@@ -156,7 +158,7 @@ export function createCollector(db, cfg, { headless = false } = {}) {
     start() {
       if (state.status !== 'idle') throw new Error('A run is already in progress')
       stopping = unauthorised = worked = false; blockedBy = null; pending = new Set()
-      set('starting', 'Opening the portal.')
+      set('starting', 'Opening KPPP. This can take 2 minutes.')
       return run()
     },
     stop() { if (state.status !== 'idle') { stopping = true; state.message = 'Stopping.' } },

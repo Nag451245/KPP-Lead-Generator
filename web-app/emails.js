@@ -25,9 +25,9 @@ export function createDrafts(db) {
   if (missing.length) throw new Error(`Fill these in under Settings first: ${missing.join(', ').replaceAll('_', ' ')}`)
   const due = db.prepare(`
     SELECT c.*, a.tender_number, a.tender_name, a.entity, a.portal FROM companies c
-    JOIN awards a ON a.id = (SELECT max(id) FROM awards WHERE company_id = c.id)
+    JOIN awards a ON a.id = (SELECT max(id) FROM awards WHERE company_id = c.id AND is_product(tender_name || ' ' || item_name, ?))
     WHERE c.status = 'active' AND c.email IS NOT NULL
-      AND NOT EXISTS (SELECT 1 FROM emails e WHERE e.campaign = ? AND (e.company_id = c.id OR lower(e.to_email) = lower(c.email)))`).all(s.campaign)
+      AND NOT EXISTS (SELECT 1 FROM emails e WHERE e.campaign = ? AND (e.company_id = c.id OR lower(e.to_email) = lower(c.email)))`).all(s.products, s.campaign)
   const seen = new Set()
   for (const c of due) {
     const address = c.email.toLowerCase()

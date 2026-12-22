@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createApp } from '../app.js'
-import { NO_BID, listAwards, money, openDb, parseDate, saveAward, splitBidder } from '../db.js'
+import { NO_BID, isProduct, listAwards, money, openDb, parseDate, saveAward, splitBidder } from '../db.js'
 import { approveAndSend, createDrafts } from '../emails.js'
 import { workbook } from '../excel.js'
 import { saveRow } from '../open-data.js'
@@ -19,6 +19,14 @@ test('parsing', () => {
   assert.equal(parseDate('22-12-2026 17:00').getMonth(), 11)
   assert.equal(parseDate('05-Jan-2027').getDate(), 5)
   assert.equal(parseDate('soon'), null)
+})
+
+test('products match whole words, one or many', () => {
+  const products = 'desktop, mouse, UPS, IT equipment'
+  for (const yes of ['Supply of Desktops', 'keyboard/MOUSE', 'supply of it equipment', '10kVA UPS']) assert.ok(isProduct(yes, products), yes)
+  for (const no of ['Mousetraps', 'Setting up groups', 'Road repair', null]) assert.ok(!isProduct(no, products), String(no))
+  assert.ok(isProduct('Road repair', ' , '))
+  assert.ok(isProduct('C++ (basic)', 'C++ (basic)'))
 })
 
 test('an award is stored once, and broken records are refused', async () => {
@@ -77,6 +85,8 @@ test('emails: one per company, only after approval, never to an opted-out addres
   saveAward(db, award)
   saveAward(db, { ...award, tender_number: 'T2' })
   saveAward(db, { ...award, bid_number: 'B2', bidder_raw: 'OTHER CO' })
+  saveAward(db, { ...award, tender_number: 'T3', tender_name: 'Road', bidder_raw: 'ROAD CO' })
+  db.exec("UPDATE companies SET email = 'road@example.com' WHERE name = 'ROAD CO'")
   assert.throws(() => createDrafts(db), /Settings/)
   for (const k of ['campaign', 'customer_company', 'offer', 'sender_name', 'sender_phone', 'sender_address']) db.prepare('INSERT INTO settings VALUES (?, ?)').run(k, k)
   db.exec("UPDATE companies SET email = 'a@example.com' WHERE id = 1")

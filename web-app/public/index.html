@@ -159,11 +159,11 @@ function bars(entries, open, limit = 8) {
 }
 
 // One set of filters, shared by Awards and Reports, so a click on the dashboard carries over.
-const F = { q: '', from: '', to: '', entity: '', category: '' }
+const F = { q: '', from: '', to: '', entity: '', category: '', products: '' }
 const PERIODS = { '': 'All dates', 7: 'Last 7 days', 30: 'Last 30 days', 90: 'Last 90 days', custom: 'Choose dates' }
 const query = () => new URLSearchParams(Object.entries(F).filter(([, v]) => v))
 const awards = filters => api(`awards?limit=100000&${filters ?? ''}`)
-function openAwards(filters) { Object.assign(F, { q: '', from: '', to: '', entity: '', category: '' }, filters); go('Awards') }
+function openAwards(filters) { Object.assign(F, { q: '', from: '', to: '', entity: '', category: '', products: '' }, filters); go('Awards') }
 const period = () => (!F.from && !F.to ? '' : !F.to ? [7, 30, 90].find(d => F.from === iso(d - 1)) ?? 'custom' : 'custom')
 
 // The filter row plus a results area that redraws when a filter changes.
@@ -188,6 +188,7 @@ async function filtered(draw, extra) {
   } }, Object.entries(PERIODS).map(([v, text]) => el('option', { value: v, selected: v === String(period()) }, text))))
   await fill()
   return [el('div', { className: 'bar' }, el('label', {}, 'Search', el('input', { type: 'search', value: F.q, placeholder: 'Tender, company or place', oninput: e => change('q', e.target.value) })),
+    el('label', {}, 'Products', el('select', { onchange: e => change('products', e.target.value) }, el('option', { value: '' }, 'All products'), el('option', { value: 'mine', selected: !!F.products }, 'My products'))),
     range, from, to, pick('Department', 'entity', names('entity')), pick('Category', 'category', names('category')), extra), box]
 }
 const excel = () => el('button', { className: 'main', onclick: () => { location.href = `/awards.xlsx?${query()}` } }, 'Download Excel')
@@ -202,24 +203,29 @@ const source = () => el('p', { className: 'soft' }, 'Awards for Bengaluru bodies
 let canSend = false
 const views = {
   async Dashboard() {
-    const [all, companies, emails] = await Promise.all([awards(), api('companies'), api('emails')])
+    const [all, companies, emails, mine, settings] = await Promise.all([awards(), api('companies'), api('emails'), awards('products=mine'), api('settings')])
     if (!all.length) return [el('div', { className: 'panel empty' }, 'No awards yet. Select "Get latest awards" to load the last 90 days.')]
     const weeks = Array.from({ length: 13 }, (_, i) => ({ from: iso((12 - i) * 7 + 6), to: iso((12 - i) * 7), rows: [] }))
     for (const a of all) weeks.find(w => a.award_date >= w.from && a.award_date <= w.to)?.rows.push(a)
     const recent = weeks.flatMap(w => w.rows), per = Math.max(1, Math.ceil(Math.max(...weeks.map(w => w.rows.length)) / 60)), week = weeks[12]
     const since = { from: weeks[0].from }
     const short = s => new Date(`${s}T00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
-    const todo = companies.filter(c => c.status === 'active' && !c.email).sort((a, b) => b.awards_won - a.awards_won)
+    const todo = companies.filter(c => c.status === 'active' && !c.email && c.product_awards).sort((a, b) => b.product_awards - a.product_awards)
     const sent = s => emails.filter(e => e.status === s).length
-    return [el('section', { className: 'panel' },
-        el('h2', {}, `${count(recent.length)} awards in 13 weeks, ${count(week.rows.length)} in the last 7 days`),
+    return [el('section', { style: { marginBottom: '28px' } }, el('h2', {}, `${count(mine.length)} award${mine.length === 1 ? '' : 's'} for your products`),
+        el('p', { className: 'soft' }, `Looking for: ${settings.products || 'everything'}. `, el('button', { className: 'link', onclick: () => go('Settings') }, 'Change products')),
+        table(['Award date', 'Tender', 'Department', 'Winner', '#Tender estimate'], mine.slice(0, 5).map(a => el('tr', {}, td(date(a.award_date), 'day'), td(two(el('div', { className: 'clamp' }, a.tender_name), a.tender_number)), td(a.entity),
+          td(two(a.company, a.bidder !== a.company && a.bidder)), td(a.est_value ? rupees(a.est_value) : '', 'num'))), 'None yet. Select "Collect from KPPP" to search all of Karnataka.'),
+        mine.length > 5 && el('p', { style: { marginTop: '10px' } }, el('button', { className: 'link', onclick: () => openAwards({ products: 'mine' }) }, `See all ${count(mine.length)}`))),
+      el('section', { className: 'panel' },
+        el('h2', {}, `All products: ${count(recent.length)} awards in 13 weeks, ${count(week.rows.length)} in the last 7 days`),
         el('p', { className: 'soft' }, `Each square is ${per === 1 ? 'one award' : `about ${per} awards`}. Select a week to see its awards.`),
         el('div', { className: 'wall' }, weeks.map(w => el('button', { className: 'week', title: `${short(w.from)} to ${short(w.to)}: ${tally(w.rows, r => r.entity).slice(0, 3).map(([k, n]) => `${k} ${n}`).join(', ') || 'no awards'}`,
           aria: { label: `${w.rows.length} awards, ${short(w.from)} to ${short(w.to)}` }, onclick: () => openAwards({ from: w.from, to: w.to }) },
           el('b', {}, String(w.rows.length)), el('span', { className: 'stack' }, Array.from({ length: Math.ceil(w.rows.length / per) }, () => el('i'))), short(w.from))))),
       el('div', { className: 'split' },
-        el('section', {}, el('h2', {}, 'Find an email for these winners'), el('p', { className: 'soft' }, `${count(todo.length)} companies have no email address yet. Most awards first.`),
-          el('ul', { className: 'todo' }, todo.slice(0, 6).map(c => el('li', {}, two(c.name, `${c.awards_won} award${c.awards_won === 1 ? '' : 's'}`), el('button', { onclick: () => { companyFilter.q = c.name; companyFilter.show = 'all'; go('Companies') }, aria: { label: `Add email for ${c.name}` } }, 'Add email'))))),
+        el('section', {}, el('h2', {}, 'Find an email for these winners'), el('p', { className: 'soft' }, todo.length ? `${count(todo.length)} winners for your products have no email address yet.` : 'Every winner for your products has an email address, or there are none yet.'),
+          el('ul', { className: 'todo' }, todo.slice(0, 6).map(c => el('li', {}, two(c.name, `${c.product_awards} award${c.product_awards === 1 ? '' : 's'} for your products`), el('button', { onclick: () => { companyFilter.q = c.name; companyFilter.show = 'all'; go('Companies') }, aria: { label: `Add email for ${c.name}` } }, 'Add email'))))),
         el('section', {}, el('h2', {}, 'Departments awarding most'), el('p', { className: 'soft' }, 'Awards in the last 13 weeks'), bars(tally(recent, r => r.entity), entity => openAwards({ ...since, entity }), 6))),
       el('div', { className: 'split' },
         el('section', {}, el('h2', {}, 'Top winning companies'), el('p', { className: 'soft' }, 'Awards in the last 13 weeks'), bars(tally(recent, r => r.company), q => openAwards({ ...since, q }), 6)),
@@ -258,7 +264,7 @@ const views = {
       el('p', { className: 'soft' }, 'The portal does not publish email addresses. Find one the company published itself, and record where. Leave it blank if unsure.'), box]
   },
   async Reports() {
-    const heading = () => [F.entity || 'All departments', F.category, F.from || F.to ? `${F.from ? date(F.from) : 'start'} to ${date(F.to || iso())}` : 'all dates', F.q && `matching "${F.q}"`].filter(Boolean).join(', ')
+    const heading = () => [F.products && 'My products', F.entity || 'All departments', F.category, F.from || F.to ? `${F.from ? date(F.from) : 'start'} to ${date(F.to || iso())}` : 'all dates', F.q && `matching "${F.q}"`].filter(Boolean).join(', ')
     const figure = (label, value) => el('div', {}, el('dt', {}, label), el('dd', {}, value))
     const print = el('button', { onclick: () => window.print() }, 'Print or save as PDF')
     const month = m => new Date(`${m}-01T00:00`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
@@ -305,7 +311,10 @@ const views = {
     const s = await api('settings')
     const fields = { campaign: 'Campaign name (each company gets one email per campaign)', customer_company: 'Your company', offer: 'What you offer: "helps suppliers with …"',
       sender_name: 'Sender name', sender_phone: 'Sender phone', sender_address: 'Sender postal address' }
-    return [el('form', { className: 'grid panel', onsubmit: ev => { ev.preventDefault(); act(() => api('settings', Object.fromEntries(new FormData(ev.target))), 'Settings saved.') } },
+    return [el('form', { className: 'grid panel', onsubmit: ev => { ev.preventDefault(); act(() => api('settings', Object.fromEntries(new FormData(ev.target))), 'Products saved. Select "Get latest awards" or "Collect from KPPP" to look for them.') } },
+      el('h2', {}, 'Your products'), el('p', { className: 'soft' }, 'KPPP collection opens only tenders whose name mentions one of these, and emails go only to their winners. Leave it empty for everything.'),
+      el('label', {}, 'Words to look for, separated by commas', el('input', { name: 'products', value: s.products ?? '' })), el('div', {}, el('button', { className: 'main' }, 'Save products'))),
+    el('form', { className: 'grid panel', onsubmit: ev => { ev.preventDefault(); act(() => api('settings', Object.fromEntries(new FormData(ev.target))), 'Settings saved.') } },
       el('h2', {}, 'Email details'), Object.entries(fields).map(([name, label]) => el('label', {}, label, el('input', { name, value: s[name] ?? '', required: true }))),
       el('div', {}, el('button', { className: 'main' }, 'Save settings')))]
   },

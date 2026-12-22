@@ -73,7 +73,9 @@ export function kppp(page, cfg, { settle, checkpoint }) {
     // Always a fresh session: old cookies would bring the ended one back.
     async open() {
       await page.context().clearCookies()
-      await page.goto(cfg.url, { waitUntil: 'domcontentloaded', timeout: 60000 })
+      try { await page.goto(cfg.url, { waitUntil: 'domcontentloaded', timeout: 60000 }) } catch (e) {
+        throw new Error(`${cfg.id} did not open from this server (${/net::\w+/.exec(e.message)?.[0] ?? 'no answer in 60 seconds'}).`)
+      }
       await settle()
       await click(loc('liveTenders').first())
       await loc('captchaInput').or(loc('statusField')).first().waitFor({ timeout: cfg.waitMs })

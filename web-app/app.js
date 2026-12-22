@@ -21,7 +21,7 @@ function hasSession(cookies, password) {
 }
 // Programs may send the password with each request instead (HTTP Basic, any user name).
 const basicPassword = header => Buffer.from(header.replace(/^Basic /i, ''), 'base64').toString().replace(/^[^:]*:/, '')
-const filters = url => Object.fromEntries(['q', 'from', 'to', 'entity', 'category'].map(k => [k, url.searchParams.get(k) ?? '']))
+const filters = url => Object.fromEntries(['q', 'from', 'to', 'entity', 'category', 'products'].map(k => [k, url.searchParams.get(k) ?? '']))
 
 async function readJson(req) {
   let body = ''
@@ -84,7 +84,7 @@ export function createApp({ db, collector, mailer, password, importAwards, persi
     '/api/approve': b => approveAndSend(db, mailer, b.ids, b.approvedBy, persist),
     '/api/reject': b => { db.prepare("UPDATE emails SET status = 'rejected' WHERE id = ? AND status IN ('draft','failed')").run(b.id) },
     '/api/settings': b => {
-      for (const k of REQUIRED)
+      for (const k of ['products', ...REQUIRED].filter(k => k in b))
         db.prepare('INSERT INTO settings VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(k, String(b[k] ?? '').trim())
     },
   }

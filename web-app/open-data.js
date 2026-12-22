@@ -2,7 +2,7 @@
 // It needs no captcha or session, but covers Bengaluru government bodies only and has no bid amounts.
 import { zstdDecompressSync } from 'node:zlib'
 import { parquetMetadata, parquetReadObjects } from 'hyparquet'
-import { NO_BID, now, saveAward } from './db.js'
+import { NO_BID, getSettings, isProduct, now, saveAward } from './db.js'
 
 export const DATASET = 'https://tender-sir.data.vonter.in/tenders/tenders.parquet'
 const LOG = 'Open data'
@@ -17,13 +17,19 @@ async function download(url) {
   return res.arrayBuffer()
 }
 
-async function* awardedRows(file, days) {
-  const oldest = Date.now() - days * 86400000
+// Awards for the chosen products are rare here, so two years of them are kept instead of 90 days.
+const PRODUCT_DAYS = 730
+
+async function* awardedRows(file, days, products) {
+  const oldest = Date.now() - days * 86400000, oldestProduct = Date.now() - PRODUCT_DAYS * 86400000
   const total = Number(parquetMetadata(file).num_rows)
   // Small chunks keep memory low enough for a 512 MB server.
   for (let rowStart = 0; rowStart < total; rowStart += CHUNK)
     for (const r of await parquetReadObjects({ file, columns: COLUMNS, compressors, rowStart, rowEnd: Math.min(rowStart + CHUNK, total) }))
-      if (r.source === 'kppp' && Date.parse(r.awardedDate) >= oldest) yield r
+    {
+      const awarded = Date.parse(r.awardedDate)
+      if (r.source === 'kppp' && (awarded >= oldest || (awarded >= oldestProduct && isProduct(r.title, products)))) yield r
+    }
 }
 
 export function saveRow(db, r) {
@@ -49,7 +55,7 @@ export async function importOpenData(db, { url = DATASET, days = 90 } = {}) {
     .run(c.found, c.added, c.skipped, c.failed, status, notes, id)
   try {
     const notes = []
-    for await (const r of awardedRows(await download(url), days)) {
+    for await (const r of awardedRows(await download(url), days, getSettings(db).products)) {
       c.found++
       try { const n = saveRow(db, r); c.added += n; if (!n) c.skipped++ } catch (e) { c.failed++; notes.push(`${r.tenderNumber}: ${e.message}`) }
     }

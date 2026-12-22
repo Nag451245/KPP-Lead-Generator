@@ -13,6 +13,9 @@ A future desktop app belongs in its own folder beside this one.
 | Covers | Bengaluru government bodies | All of Karnataka |
 | Bid amounts, items, bid numbers | No | Yes |
 
+**Products.** Under Settings, list the words you look for, such as `desktop, laptop, keyboard`. KPPP collection opens only tenders whose name mentions one, and email drafts go only to their winners.
+A tender with a general name, such as "Office items", is missed even if it includes laptops. The open dataset has very few electronics awards (about 3 a year).
+
 When KPPP details arrive for a tender that came from the open dataset, they replace the short version.
 The dataset is under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/): credit it, and if you publish a database built from it, share that under the same licence.
 It is one volunteer's project and could stop at any time. A run that finds nothing says so under History.
@@ -70,7 +73,7 @@ Same address and password as the web page. Send the password as HTTP Basic, with
 | `POST /api/run`, `POST /api/stop` | Starts or stops a KPPP collection |
 | `GET /api/state` | Progress; `status` is `captcha` when one is waiting |
 | `GET /api/captcha.png`, `POST /api/captcha` `{"text":"..."}` | Shows the captcha to a person, and passes on their answer |
-| `GET /api/awards?q=road&limit=100` | Awards, newest first (500 unless `limit` is given). Also `from` and `to` (`YYYY-MM-DD`), `entity` and `category` |
+| `GET /api/awards?q=road&limit=100` | Awards, newest first (500 unless `limit` is given). Also `from` and `to` (`YYYY-MM-DD`), `entity`, `category`, and `products=mine` for your products only |
 | `GET /api/companies`, `GET /api/runs` | Companies and run history |
 | `GET /awards.xlsx` | The Excel workbook; the same filters narrow its Awards sheet |
 

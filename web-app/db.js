@@ -1,7 +1,20 @@
 import { DatabaseSync } from 'node:sqlite'
 
+const PRODUCTS = 'desktop, laptop, computer, keyboard, key board, mouse, printer, scanner, monitor, projector, toner, cartridge, electronics, IT equipment'
+
+// Does the text mention one of the comma-separated products, as a whole word, one or many? No products means everything counts.
+const patterns = new Map()
+export function isProduct(text, products) {
+  if (!patterns.has(products)) {
+    const words = products.split(',').map(p => p.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).filter(Boolean)
+    patterns.set(products, words.length ? new RegExp(`(?<![a-z0-9])(${words.join('|')})(s|es)?(?![a-z0-9])`, 'i') : /^/)
+  }
+  return patterns.get(products).test(text ?? '')
+}
+
 export function openDb(file) {
   const db = new DatabaseSync(file)
+  db.function('is_product', (text, products) => Number(isProduct(text, products)))
   db.exec(`
     PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
@@ -41,7 +54,7 @@ export function openDb(file) {
 
 // Marks work that was cut off when the app last closed.
 export function recover(db) {
-  db.exec(`UPDATE runs SET status = 'interrupted' WHERE status = 'running';
+  db.exec(`UPDATE runs SET status = 'interrupted', notes = trim(notes || char(10) || 'The app restarted during this run, possibly because the server ran out of memory. Start it again to continue.') WHERE status = 'running';
            UPDATE emails SET status = 'unknown', result = 'App closed while sending. Check the sent folder.' WHERE status = 'sending'`)
 }
 
@@ -108,16 +121,19 @@ export function saveAward(db, a) {
 
 // award_date is a YYYY-MM-DD day. Awards read from the portal have no award date, so the day we first saw them stands in.
 const AWARD_DATE = "coalesce(a.awarded, substr(a.first_seen, 1, 10))"
-export const listAwards = (db, { q = '', from = '', to = '', entity = '', category = '' } = {}, limit = -1) => db.prepare(`
+const NAMES = "a.tender_name || ' ' || a.item_name"
+export const listAwards = (db, { q = '', from = '', to = '', entity = '', category = '', products = '' } = {}, limit = -1) => db.prepare(`
   SELECT a.*, ${AWARD_DATE} AS award_date, c.name AS company FROM awards a JOIN companies c ON c.id = a.company_id
   WHERE instr(lower(a.tender_number || ' ' || a.tender_name || ' ' || a.entity || ' ' || a.location || ' ' || c.name || ' ' || a.bidder || ' ' || a.item_name), lower(:q)) > 0
     AND (:from = '' OR ${AWARD_DATE} >= :from) AND (:to = '' OR ${AWARD_DATE} <= :to)
     AND (:entity = '' OR a.entity = :entity) AND (:category = '' OR a.category = :category)
-  ORDER BY award_date DESC, a.id DESC LIMIT :limit`).all({ q, from, to, entity, category, limit })
+    AND (:products = '' OR is_product(${NAMES}, :words))
+  ORDER BY award_date DESC, a.id DESC LIMIT :limit`).all({ q, from, to, entity, category, products, limit, words: getSettings(db).products })
 
 export const listCompanies = db => db.prepare(`
-  SELECT c.*, (SELECT count(*) FROM awards a WHERE a.company_id = c.id) AS awards_won
-  FROM companies c ORDER BY c.email IS NOT NULL, c.id DESC`).all()
+  SELECT c.*, (SELECT count(*) FROM awards a WHERE a.company_id = c.id) AS awards_won,
+    (SELECT count(*) FROM awards a WHERE a.company_id = c.id AND is_product(${NAMES}, ?)) AS product_awards
+  FROM companies c ORDER BY c.email IS NOT NULL, c.id DESC`).all(getSettings(db).products)
 
 export const listEmails = db => db.prepare(`
   SELECT e.*, c.name AS company, c.status AS company_status FROM emails e JOIN companies c ON c.id = e.company_id ORDER BY e.id DESC`).all()
@@ -125,4 +141,4 @@ export const listEmails = db => db.prepare(`
 export const listRuns = db => db.prepare('SELECT * FROM runs ORDER BY id DESC').all()
 
 export const getSettings = db =>
-  Object.fromEntries(db.prepare('SELECT key, value FROM settings').all().map(r => [r.key, r.value]))
+  ({ products: PRODUCTS, ...Object.fromEntries(db.prepare('SELECT key, value FROM settings').all().map(r => [r.key, r.value])) })
