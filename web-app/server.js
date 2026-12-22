@@ -8,7 +8,7 @@ import { smtpFromEnv } from './emails.js'
 import { importDue, importOpenData } from './open-data.js'
 
 const here = path => new URL(path, import.meta.url)
-let db, persist, saveError = null
+let db, persist, saveError = null, open = false
 const { FIREBASE_KEY, FIRESTORE_PROJECT } = process.env
 if (FIREBASE_KEY || FIRESTORE_PROJECT) {
   db = openDb(':memory:')
@@ -19,8 +19,8 @@ if (FIREBASE_KEY || FIRESTORE_PROJECT) {
   process.on('SIGTERM', () => persist().catch(e => console.error(e.message)).finally(() => process.exit()))
 } else {
   if (process.env.RENDER) throw new Error('Set FIREBASE_KEY. Without it, Render would lose all data at every restart.')
-  // Cloud Run without a database is the test copy made by deploy.sh.
-  if (process.env.K_SERVICE) saveError = 'Test copy: nothing here is kept.'
+  // Cloud Run without a database is the test copy made by deploy.sh. It holds no real data, so it needs no password.
+  if (process.env.K_SERVICE) { open = true; saveError = 'Test copy: anyone can open it, and nothing here is kept.' }
   const dataDir = process.env.DATA_DIR || fileURLToPath(here('./data'))
   mkdirSync(dataDir, { recursive: true })
   db = openDb(`${dataDir}/leads.db`)
@@ -28,7 +28,7 @@ if (FIREBASE_KEY || FIRESTORE_PROJECT) {
 const config = JSON.parse(readFileSync(here('./portals/kppp.json'), 'utf8'))
 if (process.env.PORTAL_URL) config.url = process.env.PORTAL_URL
 const port = Number(process.env.PORT || 3000)
-const password = process.env.APP_PASSWORD, setupCode = process.env.SETUP_CODE
+const { APP_PASSWORD: password, SETUP_CODE: setupCode } = open ? {} : process.env
 const collector = createCollector(db, config)
 const importAwards = () => {
   // Both at once would not fit in the free plan's memory.
@@ -37,8 +37,8 @@ const importAwards = () => {
 }
 
 // Other computers can reach the app only with a password, or a setup code for choosing one on the page.
-createApp({ db, collector, mailer: smtpFromEnv(), password, setupCode, importAwards, persist, saveError: () => saveError })
-  .listen(port, password || setupCode ? '0.0.0.0' : '127.0.0.1', () => console.log(`Tender award leads: http://localhost:${port}`))
+createApp({ db, collector, mailer: smtpFromEnv(), password, setupCode, open, importAwards, persist, saveError: () => saveError })
+  .listen(port, open || password || setupCode ? '0.0.0.0' : '127.0.0.1', () => console.log(`Tender award leads: http://localhost:${port}`))
 
 // Once a day, and again within the hour after a failure. The demo (PORTAL_URL) stays offline.
 const daily = () => { if (importDue(db)) importAwards().catch(e => console.error('Open data:', e.message)) }

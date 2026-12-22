@@ -1,4 +1,5 @@
 import test from 'node:test'
+import http from 'node:http'
 import assert from 'node:assert/strict'
 import { createApp } from '../app.js'
 import { NO_BID, isProduct, listAwards, money, openDb, parseDate, saveAward, splitBidder } from '../db.js'
@@ -103,6 +104,16 @@ test('the password is chosen once, with the setup code, and only its hash is kep
   assert.equal(settings.status, 200)
   assert.ok(!('password' in await settings.json()))
   assert.ok(!db.prepare("SELECT value FROM settings WHERE key = 'password'").get().value.includes(password))
+})
+
+test('only the open test copy answers other hosts without a password', async t => {
+  for (const [open, status] of [[true, 200], [false, 403]]) {
+    const server = createApp({ db: openDb(':memory:'), collector: { state: { status: 'idle' } }, open })
+    await new Promise(r => server.listen(0, '127.0.0.1', r))
+    t.after(() => server.close())
+    const got = await new Promise(r => http.get({ port: server.address().port, host: '127.0.0.1', path: '/api/awards', headers: { host: 'x.run.app' } }, res => { res.resume(); r(res.statusCode) }))
+    assert.equal(got, status)
+  }
 })
 
 test('emails: one per company, only after approval, never to an opted-out address', async () => {

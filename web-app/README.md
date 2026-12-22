@@ -42,11 +42,11 @@ First check there: select **Collect from KPPP**. If History shows a connection e
    ```bash
    git clone https://github.com/Nag451245/KPP-Lead-Generator.git && cd KPP-Lead-Generator && bash deploy.sh
    ```
-   This makes a test copy that keeps nothing. Open the link it prints, choose a password there, and select **Collect from KPPP**. The test copy forgets the password when it stops; open the same link again to choose one. A captcha means KPPP opens from there.
-3. If it does, suspend the Render service, then run `bash deploy.sh live`. Two running copies would damage the data.
+   This makes a test copy that keeps nothing. Open the link it prints and select **Collect from KPPP**. The test copy has no password, so do not enter real contact details in it. A captcha means KPPP opens from there.
+3. If it does, suspend the Render service, then run `bash deploy.sh live`, open the link it prints and choose a password. Two running copies would damage the data.
 4. Put the new address in `netlify.toml`.
 
-After a code change, run `git pull && bash deploy.sh`. The live copy keeps its password. If you forget it, delete the `password` entry in the `settings` collection in Firestore, then run `bash deploy.sh` and open the new link. No Firebase key is needed, because the service has its own Google identity.
+After a code change, run `git pull && bash deploy.sh`. The live copy keeps its password. If you forget it, delete the `password` entry in the `settings` collection in Firestore, then run `bash deploy.sh live` and open the new link. No Firebase key is needed, because the service has its own Google identity.
 
 **Netlify (optional: a second address for the page)**
 1. In Netlify, select **Add new site > Import an existing project** and choose this repository.

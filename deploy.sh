@@ -18,13 +18,13 @@ fi
 echo "Switching on the Google services this needs (1 to 2 minutes the first time)"
 gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com firestore.googleapis.com iam.googleapis.com cloudresourcemanager.googleapis.com --quiet
 
-# Lets only the person with the link below choose the password. It stops working once one is chosen.
-code=$(openssl rand -hex 16)
-env=("SETUP_CODE=$code")
+options=() link=
 if [ "${1:-}" = live ]; then
   read -rp "Is the Render service suspended? Two running copies would damage the data. Type yes: " answer
   [ "$answer" = yes ] || { echo "Suspend it in Render first (Settings, at the bottom)."; exit 1; }
-  env+=("FIRESTORE_PROJECT=$PROJECT")
+  # Lets only the person with the link below choose the password. It stops working once one is chosen.
+  code=$(openssl rand -hex 16)
+  options=(--update-env-vars "SETUP_CODE=$code,FIRESTORE_PROJECT=$PROJECT") link="/#setup=$code"
 fi
 
 echo "Setting up access"
@@ -38,7 +38,7 @@ grant "$number-compute@developer.gserviceaccount.com" roles/run.builder
 echo "Building and starting the app (several minutes)"
 gcloud run deploy "$SERVICE" --source web-app --region "$REGION" --service-account "$IDENTITY" --allow-unauthenticated \
   --memory 2Gi --cpu 1 --no-cpu-throttling --execution-environment gen2 --min-instances 0 --max-instances 1 --timeout 300 --quiet \
-  --remove-env-vars APP_PASSWORD --update-env-vars "$(IFS=,; echo "${env[*]}")"
+  --remove-env-vars APP_PASSWORD "${options[@]}"
 
 url=$(gcloud run services describe "$SERVICE" --region "$REGION" --format='value(status.url)')
-echo; echo "Open this link. The first time, choose your password there:"; echo "$url/#setup=$code"
+echo; echo "Open this link:"; echo "$url$link"

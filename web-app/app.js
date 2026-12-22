@@ -35,7 +35,7 @@ async function readJson(req) {
   return JSON.parse(body || '{}')
 }
 
-export function createApp({ db, collector, mailer, password, setupCode, importAwards, persist = async () => {}, saveError = () => null }) {
+export function createApp({ db, collector, mailer, password, setupCode, open = false, importAwards, persist = async () => {}, saveError = () => null }) {
   // Wrong passwords are answered one at a time, half a second apart, which makes guessing hopeless.
   let guesses = Promise.resolve()
   const locked = !!(password || setupCode)
@@ -106,7 +106,7 @@ export function createApp({ db, collector, mailer, password, setupCode, importAw
       const url = new URL(req.url, 'http://localhost')
       // The page itself holds no data, so it may be read by anyone. Everything else needs the login.
       if (req.method === 'GET' && url.pathname === '/' && locked) return send(200, 'text/html; charset=utf-8', readFileSync(PAGE))
-      // Without a password the app answers this PC only: other host names and cross-site forms are refused.
+      // Without a password the app answers this PC only, unless it is the open test copy: other host names and cross-site forms are refused.
       if (locked) {
         const cookie = (value, seconds) => ({ 'set-cookie': `session=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${seconds}${req.headers['x-forwarded-proto']?.startsWith('https') ? '; Secure' : ''}` })
         const logIn = () => send(200, 'application/json', '{}', cookie(sign(Date.now() + SESSION_DAYS * 86400000, secret()), SESSION_DAYS * 86400))
@@ -128,7 +128,7 @@ export function createApp({ db, collector, mailer, password, setupCode, importAw
         if (req.method === 'POST' && url.pathname === '/api/logout') return send(200, 'application/json', '{}', cookie('', 0))
         const basic = req.headers.authorization
         if (!(secret() && hasSession(req.headers.cookie, secret())) && !(basic && await rightPassword(basicPassword(basic)))) return json(401, { error: 'Log in first', setup: !secret() })
-      } else if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host ?? '')) return json(403, { error: 'Open this app on the PC it runs on' })
+      } else if (!open && !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host ?? '')) return json(403, { error: 'Open this app on the PC it runs on' })
       if (req.method === 'GET') {
         if (url.pathname === '/') return send(200, 'text/html; charset=utf-8', readFileSync(PAGE))
         if (url.pathname === '/api/captcha.png') {
