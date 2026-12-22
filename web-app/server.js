@@ -2,22 +2,25 @@ import { mkdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { createApp } from './app.js'
 import { createCollector } from './collector.js'
-import { connect, parseKey } from './firestore.js'
+import { cloudIdentity, connect, parseKey } from './firestore.js'
 import { openDb } from './db.js'
 import { smtpFromEnv } from './emails.js'
 import { importDue, importOpenData } from './open-data.js'
 
 const here = path => new URL(path, import.meta.url)
 let db, persist, saveError = null
-if (process.env.FIREBASE_KEY) {
+const { FIREBASE_KEY, FIRESTORE_PROJECT } = process.env
+if (FIREBASE_KEY || FIRESTORE_PROJECT) {
   db = openDb(':memory:')
-  const flush = await connect(db, parseKey(process.env.FIREBASE_KEY))
+  const flush = await (FIREBASE_KEY ? connect(db, parseKey(FIREBASE_KEY)) : connect(db, { project_id: FIRESTORE_PROJECT }, { getToken: cloudIdentity() }))
   persist = () => flush().then(() => { saveError = null }, e => { saveError = e.message; throw e })
   // Collection runs change rows in the background.
   setInterval(() => persist().catch(e => console.error(e.message)), 10000)
   process.on('SIGTERM', () => persist().catch(e => console.error(e.message)).finally(() => process.exit()))
 } else {
   if (process.env.RENDER) throw new Error('Set FIREBASE_KEY. Without it, Render would lose all data at every restart.')
+  // Cloud Run without a database is the test copy made by deploy.sh.
+  if (process.env.K_SERVICE) saveError = 'Test copy: nothing here is kept.'
   const dataDir = process.env.DATA_DIR || fileURLToPath(here('./data'))
   mkdirSync(dataDir, { recursive: true })
   db = openDb(`${dataDir}/leads.db`)

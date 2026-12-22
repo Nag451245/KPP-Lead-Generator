@@ -1,6 +1,7 @@
 // Keeps every table in Firestore, so the data survives Render's restarts. The app works on an in-memory
 // SQLite copy: everything is loaded once at the start, and each changed row is written back.
-// Uses Google's REST API with a service-account key; that key bypasses the Firestore rules, so keep it secret.
+// Uses Google's REST API with a service-account key (it bypasses the Firestore rules, so keep it secret),
+// or on Google Cloud with the identity the service runs as, which needs no key.
 import { createSign } from 'node:crypto'
 import { recover } from './db.js'
 
@@ -19,22 +20,34 @@ export function parseKey(text) {
   return key
 }
 
-function signIn(key) {
+function keepToken(fetchToken) {
   let token, expires = 0
   return async () => {
     if (Date.now() < expires) return token
-    const iat = Math.floor(Date.now() / 1000)
-    const claim = `${b64({ alg: 'RS256', typ: 'JWT' })}.${b64({ iss: key.client_email, scope: 'https://www.googleapis.com/auth/datastore', aud: 'https://oauth2.googleapis.com/token', iat, exp: iat + 3600 })}`
-    const assertion = `${claim}.${createSign('RSA-SHA256').update(claim).sign(key.private_key, 'base64url')}`
-    const res = await fetch('https://oauth2.googleapis.com/token', {
-      method: 'POST', body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }), signal: AbortSignal.timeout(30000) })
-    if (!res.ok) throw new Error(`Google refused the Firebase key (error ${res.status})`)
-    const data = await res.json()
+    const data = await fetchToken()
     token = data.access_token
     expires = Date.now() + (data.expires_in - 300) * 1000
     return token
   }
 }
+
+// Google Cloud hands its own services a token at this address.
+export const cloudIdentity = () => keepToken(async () => {
+  const res = await fetch(`http://${process.env.GCE_METADATA_HOST ?? 'metadata.google.internal'}/computeMetadata/v1/instance/service-accounts/default/token`,
+    { headers: { 'metadata-flavor': 'Google' }, signal: AbortSignal.timeout(10000) })
+  if (!res.ok) throw new Error(`Google Cloud gave no identity (error ${res.status})`)
+  return res.json()
+})
+
+const signIn = key => keepToken(async () => {
+  const iat = Math.floor(Date.now() / 1000)
+  const claim = `${b64({ alg: 'RS256', typ: 'JWT' })}.${b64({ iss: key.client_email, scope: 'https://www.googleapis.com/auth/datastore', aud: 'https://oauth2.googleapis.com/token', iat, exp: iat + 3600 })}`
+  const assertion = `${claim}.${createSign('RSA-SHA256').update(claim).sign(key.private_key, 'base64url')}`
+  const res = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST', body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion }), signal: AbortSignal.timeout(30000) })
+  if (!res.ok) throw new Error(`Google refused the Firebase key (error ${res.status})`)
+  return res.json()
+})
 
 // Fills the empty database from Firestore, then returns flush(), which saves every row changed since the last call.
 // shortcut: one running copy at a time, since row ids are counted here. Two copies need ids made by Firestore.

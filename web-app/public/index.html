@@ -355,14 +355,18 @@ function signedIn(yes) {
   $('nav').hidden = !yes; $('#actions').hidden = !yes; $('#login').hidden = yes
   if (yes) go(current); else { $('#view').replaceChildren(); $('#captcha').hidden = true; $('#password').focus() }
 }
-let last, importing = false
+let last, importing = false, idle = false, lastTouch = Date.now()
+for (const type of ['pointermove', 'pointerdown', 'keydown']) addEventListener(type, () => { lastTouch = Date.now() })
+// A forgotten tab must not keep the server awake, because its free hours are limited.
+const unattended = () => idle && (document.hidden || Date.now() - lastTouch > 600000)
 async function poll() {
   try {
     const s = await api('state')
     canSend = s.canSend
     signedIn(true)
     $('#logout').hidden = !s.login
-    $('#status').textContent = s.saveError ?? (s.importing ? 'Getting the latest awards' : s.status === 'idle' && s.message === 'Ready to run.' ? '' : s.message)
+    idle = s.status === 'idle' && !s.importing
+    $('#status').textContent = [s.saveError, s.importing ? 'Getting the latest awards' : s.message === 'Ready to run.' ? '' : s.message].filter(Boolean).join(' ')
     $('#run').hidden = s.status !== 'idle'; $('#stop').hidden = s.status === 'idle'; $('#import').disabled = s.importing
     const waiting = s.status === 'captcha'
     if (waiting) $('#shot').src = `/api/captcha.png?${Date.now()}`
@@ -380,6 +384,6 @@ async function poll() {
   }
 }
 // One request at a time: a sleeping server can take a minute to answer.
-for (;;) { await poll(); await new Promise(r => setTimeout(r, document.hidden ? 10000 : 2000)) }
+for (;;) { await poll(); do await new Promise(r => setTimeout(r, 2000)); while (unattended()) }
 </script>
 </html>

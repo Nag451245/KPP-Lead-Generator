@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import http from 'node:http'
 import { listAwards, listRuns, openDb, saveAward } from '../db.js'
 import { approveAndSend } from '../emails.js'
-import { connect, parseKey } from '../firestore.js'
+import { cloudIdentity, connect, parseKey } from '../firestore.js'
 
 // A small stand-in for Firestore's REST API, with pages of 2 documents.
 async function fakeFirestore(t) {
@@ -62,6 +62,16 @@ test('changes made while Firestore is down are saved later, and no email leaves 
   fake.down = false
   await flush()
   assert.equal(listAwards((await fake.open()).db).length, 1)
+})
+
+test('on Google Cloud the token comes from the service identity, and is reused', async t => {
+  let asked = 0
+  const server = http.createServer((req, res) => { asked++; res.writeHead(req.headers['metadata-flavor'] === 'Google' ? 200 : 403).end('{"access_token":"abc","expires_in":3600}') })
+  await new Promise(r => server.listen(0, '127.0.0.1', r))
+  t.after(() => { server.close(); delete process.env.GCE_METADATA_HOST })
+  process.env.GCE_METADATA_HOST = `127.0.0.1:${server.address().port}`
+  const token = cloudIdentity()
+  assert.deepEqual([await token(), await token(), asked], ['abc', 'abc', 1])
 })
 
 test('an incomplete key is refused', () => assert.throws(() => parseKey('{"apiKey":"x"}'), /whole JSON/))

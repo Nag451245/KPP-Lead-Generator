@@ -73,6 +73,8 @@ export function kppp(page, cfg, { settle, checkpoint }) {
     // Always a fresh session: old cookies would bring the ended one back.
     async open() {
       await page.context().clearCookies()
+      // The address ends in #/..., so going there again would not reload it without leaving first.
+      await page.goto('about:blank')
       try { await page.goto(cfg.url, { waitUntil: 'domcontentloaded', timeout: 60000 }) } catch (e) {
         // A plain request needs no browser, so it tells a refused connection from a server too slow to show the page.
         const answers = await fetch(cfg.url, { signal: AbortSignal.timeout(20000) }).then(() => true, () => false)
@@ -80,8 +82,10 @@ export function kppp(page, cfg, { settle, checkpoint }) {
           : `${cfg.id} does not accept connections from this server (${/net::\w+/.exec(e.message)?.[0] ?? 'no answer'}).`)
       }
       await settle()
-      await click(loc('liveTenders').first())
-      await loc('captchaInput').or(loc('statusField')).first().waitFor({ timeout: cfg.waitMs })
+      const search = loc('captchaInput').or(loc('statusField'))
+      await search.or(loc('liveTenders')).first().waitFor({ timeout: cfg.waitMs })
+      if (!(await search.count())) await click(loc('liveTenders').first())
+      await search.first().waitFor({ timeout: cfg.waitMs })
       await checkpoint()
       await loc('statusField').first().waitFor({ timeout: cfg.waitMs })
     },

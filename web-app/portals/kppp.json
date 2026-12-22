@@ -1,6 +1,6 @@
 {
   "id": "KPPP",
-  "url": "https://kppp.karnataka.gov.in/",
+  "url": "https://kppp.karnataka.gov.in/#/portal/searchTender/live",
   "categories": ["Goods", "Works", "Services"],
   "status": "Awarded",
   "windowDays": 90,
@@ -10,8 +10,8 @@
   "selectors": {
     "liveTenders": "a:has-text('Live Tenders'), button:has-text('Live Tenders')",
     "sessionEnded": "text=/session (has |is |was )?(been )?(expired|ended|timed out|invalid)|(log|sign) ?in again/i",
-    "captchaInput": "input[placeholder*='captcha' i], input[name*='captcha' i], input[id*='captcha' i], input[formcontrolname*='captcha' i]",
-    "captchaSubmit": "button:has-text('Check')",
+    "captchaInput": "input[placeholder*='captcha' i], input[name*='captcha' i], input[id*='captcha' i], input[formcontrolname*='captcha' i], input:near(:text-is('Check'), 80)",
+    "captchaSubmit": "button:has-text('Check'), :text-is('Check')",
     "statusField": "select[name*='status' i], select[formcontrolname*='status' i], mat-select[formcontrolname*='status' i]",
     "categoryField": "select[name*='category' i], select[formcontrolname*='category' i], mat-select[formcontrolname*='category' i]",
     "dropdownOption": "mat-option, [role='option']",

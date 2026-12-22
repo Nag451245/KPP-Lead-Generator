@@ -36,6 +36,18 @@ It is one volunteer's project and could stop at any time. A run that finds nothi
 
 First check there: select **Collect from KPPP**. If History shows a connection error, the portal does not answer Render's servers.
 
+**Google Cloud Run in Mumbai (instead of Render, so that KPPP opens)**
+1. In the Google Cloud console, link a billing account to the Firebase project. This needs a payment card. Set a budget alert too; it warns, but does not stop the spending.
+2. Open Cloud Shell and run:
+   ```bash
+   git clone https://github.com/Nag451245/KPP-Lead-Generator.git && cd KPP-Lead-Generator && bash deploy.sh
+   ```
+   This makes a test copy that keeps nothing. Open its address and select **Collect from KPPP**. A captcha means KPPP opens from there.
+3. If it does, suspend the Render service, then run `bash deploy.sh live`. Two running copies would damage the data.
+4. Put the new address in `netlify.toml`.
+
+After a code change, run `git pull && bash deploy.sh`. No Firebase key is needed, because the service has its own Google identity.
+
 **Netlify (optional: a second address for the page)**
 1. In Netlify, select **Add new site > Import an existing project** and choose this repository.
 2. Leave every setting as it is, because `netlify.toml` holds them, and deploy. No variables or keys belong there.
