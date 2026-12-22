@@ -13,6 +13,7 @@ KPPP does not publish contact details. Under Leads, find the company's website w
 **Products.** Under Settings, list the words you look for, such as `desktop, laptop, keyboard`. KPPP is searched for each word in the tender name (Advanced Search), under Goods with status Awarded, and email drafts go only to their winners.
 A tender with a general name, such as "Office items", is missed even if it includes laptops.
 
+**Dashboard** shows whom to contact today (follow-ups that are due, then the biggest wins), where every lead stands, and what is bought by whom.
 **Leads** lists every winning company with what it needs next: find a contact, get in touch, or follow up. Sending an email marks it as Contacted; Closed companies get no more drafts.
 
 ## Put it online: Firebase and Render, both free

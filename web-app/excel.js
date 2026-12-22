@@ -16,7 +16,7 @@ const SHEETS = {
   Companies: [listCompanies, [
     col('Company', r => r.name, 35), col('Contact person', r => r.contact, 25), col('Email', r => r.email, 30), col('Phone', r => r.phone),
     col('Website', r => r.website, 30), col('Address', r => r.address, 40), col('Source', r => r.email_source, 35), col('Date verified', r => r.verified_on), col('Awards won', r => r.awards_won, 12),
-    col('Stage', r => r.stage ?? 'new'), col('Notes', r => r.notes, 40), col('Contact status', r => r.status)]],
+    col('Stage', r => r.stage ?? 'new'), col('Follow up on', r => r.follow_up), col('Notes', r => r.notes, 40), col('Contact status', r => r.status)]],
   'Email log': [listEmails, [
     col('Company', r => r.company, 35), col('Tender number', r => r.tender_number, 28), col('Subject', r => r.subject, 45),
     col('Status', r => r.status), col('Approved by', r => r.approved_by), col('Sent date', r => day(r.sent_on)), col('Result', r => r.result, 30),

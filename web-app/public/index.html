@@ -64,10 +64,20 @@
   .stages { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 }
   .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 12px 16px; margin: 10px 0 14px } .two .all { grid-column: 1 / -1 }
   textarea { font: inherit; font-size: 16px; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 5px; padding: 7px 10px; width: 100%; min-height: 76px; resize: vertical }
+  /* Dashboard */
+  .flow { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); background: var(--card); border: 1px solid var(--line); border-radius: 5px; margin: 16px 0 32px }
+  .flow button { display: grid; gap: 2px; border: 0; border-radius: 4px; background: none; text-align: left; white-space: normal; padding: 14px 18px 16px; align-content: start }
+  .flow button + button { border-left: 1px solid var(--line); border-radius: 0 } .flow button:hover, .bars button:hover { background: var(--track) }
+  .flow b { font-size: 32px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums } .rail { height: 8px; border-radius: 4px; background: var(--track) } .rail i { display: block; height: 8px; border-radius: 0 4px 4px 0; background: var(--mark) }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 32px 40px; margin-bottom: 36px } .cols.main { grid-template-columns: 8fr 5fr }
+  .rows { list-style: none; margin: 10px 0 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 5px } .rows li { display: flex; gap: 14px; align-items: center; justify-content: space-between; padding: 11px 16px }
+  .rows li + li { border-top: 1px solid var(--line) } .rows li > div { min-width: 0 } .rows .due { font-weight: 650 }
+  .bars { list-style: none; margin: 10px 0 0; padding: 0 } .bars button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px; width: calc(100% + 12px); margin: 0 -6px; border: 0; background: none; padding: 7px 6px; text-align: left; white-space: normal } .bars .rail { grid-column: 1 / -1 }
   .figures { display: flex; flex-wrap: wrap; gap: 8px 40px; margin: 14px 0 30px } .figures div { display: flex; flex-direction: column-reverse } .figures dd { margin: 0; font-size: 26px; font-weight: 650; line-height: 1.25 } .figures dt { color: var(--soft) }
   .actions { display: contents }
   [hidden] { display: none !important }
-  @media (max-width: 860px) { .leads { grid-template-columns: minmax(0, 1fr) } .leads:not(.open) .lead, .leads.open .list, .lanes.open, .bar.open { display: none } .lead .back { display: inline-block } }
+  @media (max-width: 860px) { .cols.main { grid-template-columns: minmax(0, 1fr) } .flow { grid-template-columns: minmax(0, 1fr) } .flow button { grid-template-columns: 48px minmax(0, 1fr); align-items: center; padding: 9px 14px } .flow b { font-size: 22px } .flow .rail, .flow .soft { display: none } .flow button + button { border-left: 0; border-top: 1px solid var(--line) }
+    .leads { grid-template-columns: minmax(0, 1fr) } .leads:not(.open) .lead, .leads.open .list, .lanes.open, .bar.open { display: none } .lead .back { display: inline-block } }
   @media (max-width: 640px) {
     .wrap { padding: 0 16px } h1 { flex-basis: 100%; font-size: 23px } .bar label { max-width: none; flex-basis: 45% } nav button { padding: 9px 11px }
     /* A row becomes a card, with each value beside its heading. */
@@ -175,12 +185,22 @@ const tally = (rows, key) => Object.entries(rows.reduce((t, r) => { const k = ke
 // An estimate belongs to the whole tender, so count it once however many winners it has.
 const estimate = rows => [...new Map(rows.map(r => [r.tender_number, r.est_value ?? 0])).values()].reduce((a, b) => a + b, 0)
 // "₹2,98,800.00" or "298800" as ₹2,98,800. Anything unreadable stays as KPPP wrote it.
-const bid = text => { const n = parseFloat(/\d[\d,]*(\.\d+)?/.exec(text)?.[0].replaceAll(',', '')); return n ? `₹${count(Math.round(n))}` : text }
+const amount = text => parseFloat(/\d[\d,]*(\.\d+)?/.exec(text ?? '')?.[0].replaceAll(',', '')) || 0
+const bid = text => { const n = amount(text); return n ? `₹${count(Math.round(n))}` : text }
 const plural = (n, one) => `${count(n)} ${one}${n === 1 ? '' : 's'}`
+
+// Money won. KPPP can repeat one bid on several items, so the same amount of the same bid counts once.
+const worth = rows => [...new Map(rows.map(a => [`${a.tender_number}|${a.bid_number}|${a.bid_amount}`, amount(a.bid_amount)])).values()].reduce((a, b) => a + b, 0)
+function bars(entries, open) {
+  const top = entries.slice(0, 6), max = top[0]?.[1]
+  return el('ul', { className: 'bars' }, top.map(([name, n]) => el('li', {}, el('button', { onclick: () => open(name) },
+    el('span', {}, name), el('span', { className: 'num' }, count(n)), el('span', { className: 'rail' }, el('i', { style: { width: `${100 * n / max}%` } }))))))
+}
 
 // One set of filters, shared by Awards and Reports, so a report covers what was searched.
 const F = { q: '', from: '', to: '', entity: '', category: '', products: '' }
 const PERIODS = { '': 'All dates', 7: 'Last 7 days', 30: 'Last 30 days', 90: 'Last 90 days', custom: 'Choose dates' }
+function openAwards(filters) { Object.assign(F, { q: '', from: '', to: '', entity: '', category: '', products: '' }, filters); go('Awards') }
 const query = () => new URLSearchParams(Object.entries(F).filter(([, v]) => v))
 const awards = filters => api(`awards?limit=100000&${filters ?? ''}`)
 const period = () => (!F.from && !F.to ? '' : !F.to ? [7, 30, 90].find(d => F.from === iso(d - 1)) ?? 'custom' : 'custom')
@@ -232,7 +252,7 @@ const mayLeave = () => !dirty || confirm('Leave without saving what you typed?')
 function details(c, wins, back) {
   const on = c.status === 'active'
   const box = (key, label, more) => el('input', { value: c[key] ?? '', disabled: !on, ...more })
-  const inputs = { website: box('website'), email: box('email', '', { type: 'email' }), phone: box('phone', '', { type: 'tel' }), address: box('address'), email_source: box('email_source'), notes: el('textarea', { value: c.notes ?? '', disabled: !on }) }
+  const inputs = { website: box('website'), email: box('email', '', { type: 'email' }), phone: box('phone', '', { type: 'tel' }), address: box('address'), follow_up: box('follow_up', '', { type: 'date' }), email_source: box('email_source'), notes: el('textarea', { value: c.notes ?? '', disabled: !on }) }
   const field = (key, label, className) => el('label', { className }, label, inputs[key])
   const find = (text, url, words) => el('a', { href: url + encodeURIComponent(c.name + words), target: '_blank', rel: 'noreferrer' }, text)
   // Fills only the empty boxes, and nothing is stored until Save.
@@ -256,7 +276,7 @@ function details(c, wins, back) {
       el('h3', {}, 'Contact details'),
       el('p', { className: 'soft' }, 'KPPP does not publish these. Look the company up on ', find('Google', 'https://www.google.com/search?q=', ' Karnataka contact phone email'), ', ', find('Google Maps', 'https://www.google.com/maps/search/?api=1&query=', ' Karnataka'), ' or ', find('IndiaMART', 'https://dir.indiamart.com/search.mp?ss=', ''),
         '. If you paste its website, the app looks there for an email and phone number. Check that it is the same company.'),
-      el('div', { className: 'two' }, field('website', 'Website'), field('email_source', 'Where the details came from'), field('phone', 'Phone'), field('email', 'Email'), field('address', 'Address', 'all'), field('notes', 'Notes', 'all')),
+      el('div', { className: 'two' }, field('website', 'Website'), field('email_source', 'Where the details came from'), field('phone', 'Phone'), field('email', 'Email'), field('address', 'Address'), field('follow_up', 'Follow up on'), field('notes', 'Notes', 'all')),
       on && el('button', { className: 'main' }, 'Save')),
     el('h3', {}, 'What they won'),
     table(['Award date', 'Item', 'Department', '#Winning bid'], wins.map(a => el('tr', {}, td(two(date(a.award_date), !a.awarded && 'First seen'), 'day'), td(two(`${a.item_name || a.item_code}${a.quantity ? `, quantity ${a.quantity}` : ''}`, el('span', {}, a.tender_name, el('br'), a.tender_number))),
@@ -266,6 +286,39 @@ function details(c, wins, back) {
 
 let canSend = false
 const views = {
+  async Dashboard() {
+    const [companies, all, emails, runs, { pattern }] = await Promise.all([api('companies'), awards(), api('emails'), api('runs'), api('kppp')])
+    if (!all.length) return [el('div', { className: 'panel empty' }, 'No winners yet. Select "Collect from KPPP" to find some.')]
+    const wins = Map.groupBy(all, a => a.company_id), won = c => wins.get(c.id) ?? [], value = new Map(companies.map(c => [c.id, worth(won(c))]))
+    const inLane = key => companies.filter(c => lane(c) === key), richest = key => inLane(key).filter(c => won(c).length && !c.follow_up).sort((a, b) => value.get(b.id) - value.get(a.id))
+    const due = companies.filter(c => c.follow_up && c.follow_up <= iso() && lane(c) !== 'closed').sort((a, b) => a.follow_up.localeCompare(b.follow_up))
+    const hints = { find: 'No phone or email yet', ready: 'Has a phone or email', contacted: 'Waiting for an answer', interested: 'Keep in touch', closed: 'Finished or blocked' }
+    const item = a => a.item_name || a.tender_name
+    const person = (c, why, late) => el('li', {}, el('div', {}, el('button', { className: 'link', onclick: () => openLead(c.id) }, c.name),
+      el('div', { className: late ? 'due' : 'soft' }, why), el('div', { className: 'soft' }, [won(c)[0] && item(won(c)[0]), value.get(c.id) && `won ${rupees(Math.round(value.get(c.id)))}`].filter(Boolean).join(', '))),
+      c.phone ? el('a', { className: 'button', href: `tel:${c.phone.replace(/[^+\d]/g, '')}`, aria: { label: `Call ${c.name}` } }, 'Call') : el('button', { onclick: () => openLead(c.id), aria: { label: `Open ${c.name}` } }, c.email ? 'Write' : 'Find contact'))
+    // Promised calls first, then the biggest winners who can be reached, then those who still need a contact.
+    const today = [...due.map(c => person(c, c.follow_up === iso() ? 'Follow up today' : `Follow-up was due ${date(c.follow_up)}`, true)), ...richest('ready').map(c => person(c, 'Ready to contact')), ...richest('find').map(c => person(c, 'Needs a contact'))].slice(0, 6)
+    const product = new RegExp(pattern, 'i'), named = a => (product.exec(a.item_name ?? '') ?? product.exec(a.tender_name ?? ''))?.[1]?.toLowerCase().replace(/^./, c => c.toUpperCase())
+    const repeat = companies.filter(c => new Set(won(c).map(a => a.tender_number)).size > 1), drafts = emails.filter(e => e.status === 'draft').length
+    const newest = all.reduce((m, a) => (a.bid_amount && a.first_seen > m ? a.first_seen : m), ''), last = runs.find(r => r.category === 'Chrome extension'), old = newest && Date.now() - Date.parse(newest) > 7 * DAY
+    return [el('h2', {}, `${plural(all.length, 'award')} won by ${count(wins.size)} ${wins.size === 1 ? 'company' : 'companies'}. Known winning bids total ${rupees(Math.round(worth(all)))}`),
+      el('p', { className: 'soft' }, newest ? `Newest award from KPPP saved ${new Date(newest).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}. ` : 'Nothing has been collected from KPPP yet. ',
+        old ? 'That is over a week ago, so collect again to find new winners.' : last && last.status !== 'finished' ? 'The last collection ended early, so collect again to get the rest.' : ''),
+      el('div', { className: 'flow', role: 'group', aria: { label: 'Where your leads stand' } }, Object.entries(LANES).map(([key, label]) => { const n = inLane(key).length
+        return el('button', { onclick: () => { Object.assign(L, { q: '', lane: key, id: null, open: false }); go('Leads') } }, el('b', {}, count(n)), el('span', {}, label), el('span', { className: 'soft' }, hints[key]), el('span', { className: 'rail' }, el('i', { style: { width: `${100 * n / companies.length}%` } }))) })),
+      el('div', { className: 'cols main' },
+        el('section', {}, el('h2', {}, 'Contact these next'), el('p', { className: 'soft' }, 'Follow-ups that are due, then the biggest winners.'),
+          today.length ? el('ul', { className: 'rows' }, today) : el('div', { className: 'scroll empty' }, 'Nothing is waiting. Set a follow-up date on a lead to see it here.'),
+          drafts > 0 && el('p', { style: { marginTop: '12px' } }, el('button', { className: 'link', onclick: () => go('Emails') }, `${plural(drafts, 'email draft')} to check`))),
+        el('section', {}, el('h2', {}, 'Newest awards'), el('p', { className: 'soft' }, 'The latest wins the app has found.'),
+          el('ul', { className: 'rows' }, all.slice(0, 6).map(a => el('li', {}, el('div', {}, el('button', { className: 'link', onclick: () => openLead(a.company_id) }, a.company), el('div', { className: 'soft clamp' }, item(a))), el('span', { className: 'num' }, a.bid_amount ? bid(a.bid_amount) : ''))))) ),
+      el('div', { className: 'cols' },
+        el('section', {}, el('h2', {}, 'What is being bought'), el('p', { className: 'soft' }, 'Awards for each of your products'), bars(tally(all.filter(named), named), q => openAwards({ q }))),
+        el('section', {}, el('h2', {}, 'Who buys most'), el('p', { className: 'soft' }, 'Awards by department'), bars(tally(all, a => a.entity), entity => openAwards({ entity }))),
+        el('section', {}, el('h2', {}, 'Regular winners'), el('p', { className: 'soft' }, 'Companies that won more than one tender'), repeat.length ? bars(repeat.map(c => [c.name, new Set(won(c).map(a => a.tender_number)).size]).sort((a, b) => b[1] - a[1]), name => openLead(repeat.find(c => c.name === name).id)) : el('p', {}, 'None yet. They appear as you collect more.'))),
+      source()]
+  },
   async Leads() {
     const [companies, awards_] = await Promise.all([api('companies'), awards()])
     const wins = Map.groupBy(awards_, a => a.company_id)
@@ -289,7 +342,7 @@ const views = {
       list.replaceChildren(shown.length ? el('ul', {}, shown.slice(0, 200).map(c => {
         const [win] = wins.get(c.id) ?? []
         return el('li', {}, el('button', { onclick: () => select(c.id), aria: c.id === L.id ? { current: 'true' } : {} }, el('b', {}, c.name), el('span', { className: 'soft' }, win ? date(win.award_date).slice(0, -5) : ''),
-          el('span', { className: 'soft' }, win ? win.item_name || win.tender_name : 'No awards'), el('span', { className: 'soft' }, L.lane ? '' : LANES[lane(c)])))
+          el('span', { className: 'soft' }, win ? win.item_name || win.tender_name : 'No awards'), el('span', { className: 'soft' }, c.follow_up && lane(c) !== 'closed' ? `Follow up ${date(c.follow_up).slice(0, -5)}` : L.lane ? '' : LANES[lane(c)])))
       })) : el('div', { className: 'scroll empty' }, 'No companies here.'), shown.length > 200 ? el('p', { className: 'soft' }, 'Showing the first 200. Search to narrow the list.') : '')
       const c = all.find(c => c.id === L.id)
       if (lead.dataset.id !== String(c?.id)) { lead.dataset.id = c?.id; dirty = false; lead.replaceChildren(...(c ? details(c, wins.get(c.id) ?? [], () => { if (mayLeave()) { dirty = false; L.open = false; lead.dataset.id = ''; fill() } }) : [el('p', { className: 'soft' }, 'Select a company to see its details.')]).filter(Boolean)) }
@@ -358,7 +411,7 @@ const views = {
       el('div', {}, el('button', { className: 'main' }, 'Save settings')))]
   },
 }
-let current = 'Leads'
+let current = 'Dashboard'
 async function show() {
   const name = current, content = await views[name]()
   if (name !== current) return
@@ -429,7 +482,7 @@ async function poll() {
     if (!waiting) $('#captcha').hidden = true
     // Never while someone is typing.
     const changed = (last && last !== s.message) || (known !== undefined && known !== s.awards), typing = dirty || $('#view').contains(document.activeElement) && document.activeElement.matches('input, select, textarea')
-    if (changed && !typing && ['Leads', 'Awards', 'History'].includes(current)) {
+    if (changed && !typing && ['Dashboard', 'Leads', 'Awards', 'History'].includes(current)) {
       await show()
       if (s.awards > known) say(`${plural(s.awards - known, 'new award')} arrived.`)
     }

@@ -90,6 +90,9 @@ export function createApp({ db, collector, mailer, password, setupCode, open = f
       if (any && !source) throw new Error('Enter where the contact details came from')
       db.prepare('UPDATE companies SET email = ?, phone = ?, website = ?, address = ?, email_source = ?, verified_on = ? WHERE id = ?')
         .run(email, phone, website, address, any ? source : null, any ? now().slice(0, 10) : null, c.id)
+      const day = b.follow_up || null
+      if (day && !/^\d{4}-\d\d-\d\d$/.test(day)) throw new Error('That follow-up date does not look right')
+      if ('follow_up' in b) db.prepare('UPDATE companies SET follow_up = ? WHERE id = ?').run(day, c.id)
       if ('notes' in b) db.prepare('UPDATE companies SET notes = ? WHERE id = ?').run(String(b.notes ?? '').trim() || null, c.id)
       // A draft must never go to an address that was since corrected or removed.
       db.prepare("DELETE FROM emails WHERE company_id = ? AND status IN ('draft','failed') AND to_email IS NOT ?").run(c.id, email)
