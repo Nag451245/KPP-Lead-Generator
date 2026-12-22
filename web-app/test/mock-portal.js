@@ -31,7 +31,7 @@ const client = ({ closing, old, published, ancient, limit, notice, named, many, 
       <div><label>Tender Number <i class=ic title="Any part"></i></label><input id=num placeholder="Enter Tender Number"></div>
       <div><label>Category<span>*</span></label><select id=cat><option>Goods</option><option>Works</option><option>Services</option></select></div>
       <div><label>Status<span>*</span></label><select id=status><option>-- Select --</option><option>Published</option><option>Awarded</option></select></div></fieldset>
-      <a onclick="adv.hidden = !adv.hidden">Advanced Search <i class=ic></i></a><div id=adv hidden><label>Tender Name <i class=ic></i></label><input id=nam><label>Sub-Category</label><input></div>
+      <p>Advanced Search</p><i class=ic id=showAdvancedSearch title="Show Advanced Search" onclick="adv.hidden = false; this.remove()"></i><div id=adv hidden><label>Tender Name <i class=ic></i></label><input id=nam><label>Sub-Category</label><input></div>
       <button>Close</button><button>Clear</button><button onclick="find()"><span>Search</span></button><div id=out></div>` },
     // busy: which of these requests are answered with error 503.
     // slow: the site answers later, while the old results are still on screen.

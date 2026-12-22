@@ -17,7 +17,7 @@
     "captchaInput": "input[placeholder*='captcha' i], input[name*='captcha' i], input[id*='captcha' i], input[formcontrolname*='captcha' i], input:near(:text-is('Check'), 80)",
     "captchaSubmit": "button:has-text('Check'), :text-is('Check')",
     "dropdownOption": "mat-option, [role='option']",
-    "advancedSearch": "text=/^\\s*Advanced Search/i",
+    "advancedSearch": "#showAdvancedSearch, [title='Show Advanced Search']",
     "search": "xpath=//*[self::button or self::a or self::input][normalize-space(.)='Search' or @value='Search']",
     "noResults": "text=/no (records?|tenders?|data|results?)/i",
     "viewBidders": "[title*='View Selected Bidder' i], [aria-label*='View Selected Bidder' i], [alt*='View Selected Bidder' i], [mattooltip*='View Selected Bidder' i], [ngbtooltip*='View Selected Bidder' i], [ng-reflect-message*='View Selected Bidder' i], [data-bs-original-title*='View Selected Bidder' i]",

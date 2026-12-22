@@ -28,21 +28,40 @@ box.innerHTML = `<style>
   section { position: fixed; right: 16px; bottom: 16px; z-index: 2147483647; width: 320px; padding: 14px 16px; border-radius: 6px; background: #fff; color: #241a3d; border: 2px solid #f5b800; font: 15px/1.45 system-ui, sans-serif }
   b { display: block; margin-bottom: 4px } p { margin: 0 0 10px; overflow-wrap: anywhere } a { color: inherit }
   button { font: inherit; font-weight: 600; padding: 7px 14px; border-radius: 5px; border: 1px solid #3d2a78; background: #3d2a78; color: #fff; cursor: pointer; margin-right: 6px }
-  button.second { background: #fff; color: #3d2a78 } button:focus-visible { outline: 3px solid #f5b800 } [hidden] { display: none }
-</style><section aria-label="Tender award leads"><b>Tender award leads</b><p role="status"></p>
-<button id="go">Collect</button><button id="stop" hidden>Stop</button><button id="page" class="second" hidden>Save page for support</button></section>`
+  button.second { background: none; border: 0; padding: 7px 4px; color: #3d2a78; text-decoration: underline; font-weight: 400 }
+  pre { height: 220px; overflow: auto; margin: 0 0 10px; padding: 8px; background: #f2f1f7; font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere } button:focus-visible { outline: 3px solid #f5b800 } [hidden] { display: none }
+</style><section aria-label="Tender award leads"><b>Tender award leads</b><p role="status"></p><pre tabindex="0" aria-label="Log" hidden></pre>
+<button id="go">Collect</button><button id="stop" hidden>Stop</button><button id="show" class="second" aria-expanded="false">Show log</button><button id="save" class="second">Save log</button></section>`
 const $ = s => box.querySelector(s)
-const say = text => { $('p').textContent = text }
+
+// The log survives a reload of the page, like the run itself.
+const LOG = 'leads-log'
+const lines = JSON.parse(sessionStorage.getItem(LOG) ?? '[]')
+const showLines = () => { $('pre').textContent = lines.join('\n'); $('pre').scrollTop = 1e9 }
+function log(text) {
+  lines.push(`${new Date().toLocaleTimeString('en-GB')}  ${text}`)
+  lines.splice(0, lines.length - 2000)
+  sessionStorage.setItem(LOG, JSON.stringify(lines))
+  showLines()
+}
+const show = text => { $('p').textContent = text }
+const say = text => { show(text); log(text) }
+$('#show').onclick = () => {
+  $('pre').hidden = !$('pre').hidden
+  $('#show').textContent = $('pre').hidden ? 'Show log' : 'Hide log'
+  $('#show').ariaExpanded = String(!$('pre').hidden)
+  showLines()
+}
 const working = yes => { $('#go').hidden = yes; $('#stop').hidden = !yes }
 
 let cfg, run, stopping = false, worked = false, resumed = false, problemPage = null
 function keepPage() {
   problemPage = document.documentElement.outerHTML
-  $('#page').hidden = false
 }
-$('#page').onclick = () => {
-  const link = Object.assign(document.createElement('a'), { download: 'kppp-page.html', href: URL.createObjectURL(new Blob([problemPage], { type: 'text/html' })) })
-  link.click()
+// One text file: the log, then the HTML of the page where the last problem was, or of this page.
+$('#save').onclick = () => {
+  const text = `Extension ${chrome.runtime.getManifest().version}, ${navigator.userAgent}\n${lines.join('\n')}\n\n==== PAGE ${location.href}\n${problemPage ?? document.documentElement.outerHTML}`
+  Object.assign(document.createElement('a'), { download: 'kppp-log.txt', href: URL.createObjectURL(new Blob([text], { type: 'text/plain' })) }).click()
 }
 
 // ---- Reading and using the page
@@ -72,6 +91,7 @@ const fire = (e, ...types) => types.forEach(type => e.dispatchEvent(new MouseEve
 const hover = e => fire(e, 'mouseenter', 'mouseover', 'mousemove')
 async function click(e, what) {
   if (!e) throw new Error(`KPPP's page has no ${what}`)
+  log(`  click: ${what}`)
   e.scrollIntoView({ block: 'center' })
   hover(e)
   fire(e, 'mousedown', 'mouseup', 'click')
@@ -89,6 +109,8 @@ async function settle() {
   for (const end = Date.now() + 30000; Number(dataset.leadsOpen) > 0 && Date.now() < end;) await sleep(200)
   if (stopping) throw new Stop('Stopped.')
   const status = Number(dataset.leadsStatus)
+  if (Number(dataset.leadsOpen) > 0) log('  KPPP has not finished answering after 30 seconds')
+  if (status) log(`  KPPP answered with error ${status}`)
   if (status >= 502 && status <= 504) throw new Busy(`KPPP is busy (error ${status}).`)
   if (status === 403 || status === 429 || status >= 500) throw new Stop(`KPPP answered with error ${status}, so the run stopped.`)
   if ((worked && status === 401) || regex(cfg.selectors.sessionEnded).test(document.body.innerText)) throw new SessionEnded('KPPP ended the session.')
@@ -114,6 +136,7 @@ async function choose(name, option) {
   if (clean(select.selectedOptions?.[0]?.text) === option) return
   const at = [...select.options ?? []].findIndex(o => clean(o.text) === option)
   if (at < 0) throw new Error(`"${option}" is not in the ${cfg.fields[name]} list`)
+  log(`  choose: ${cfg.fields[name]} = ${option}`)
   select.selectedIndex = at
   for (const e of ['input', 'change']) select.dispatchEvent(new Event(e, { bubbles: true }))
   await settle()
@@ -122,10 +145,11 @@ async function search(category, { name = '', number = '' }) {
   await form()
   await choose('category', category)
   await choose('status', cfg.status)
-  if (!field('tenderName')) await click([...document.querySelectorAll('a, button, span, p, div, h1, h2, h3, h4, h5, h6, label')].filter(e => isVisible(e) && regex(cfg.selectors.advancedSearch).test(e.innerText) && e.innerText.length < 40).at(-1), 'Advanced Search')
+  if (!field('tenderName')) await click([...document.querySelectorAll(cfg.selectors.advancedSearch)].find(isVisible), 'arrow that opens Advanced Search')
   // KPPP keeps the page number for the next search, so go back to the first page before it.
   const first = table('results') && pager('1')
-  if (first) await click(first)
+  if (first) await click(first, 'page 1')
+  log(`  type: Tender Number "${number}", Tender Name "${name}"`)
   type(field('tenderNumber'), number)
   type(await waitFor(() => field('tenderName'), 'The Tender Name box'), name)
   await click(xpath(cfg.selectors.search.replace('xpath=', ''))[0], 'Search button')
@@ -149,7 +173,7 @@ async function work() {
 
 async function findTenders(job) {
   const { category, word } = job
-  say(`Searching for "${word || 'everything'}". ${run.added} new awards so far, ${run.searches.length - 1} more searches after this.`)
+  say(`Searching KPPP for "${word || 'everything'}". ${run.added} new awards saved so far, ${run.searches.length - 1} more products after this.`)
   await search(category, { name: word })
   for (let number = 2, previous = ''; ; number++) {
     const tenders = results().map(r => r.tender)
@@ -165,13 +189,14 @@ async function findTenders(job) {
     run.skipped += unseen.length - wanted.length
     run.tenders.push(...wanted.map(t => ({ ...t, category })))
     store.save(run)
-    if (stop) break
+    say(`${word}: page ${number - 1} has ${tenders.length} tenders, ${wanted.length} to open (${run.tenders.length} in total).`)
+    if (stop) { log('  the rest of the list is too old'); break }
     const next = pager(number) ?? arrow()?.querySelector('a')
     if (!next || next.closest('[disabled], [aria-disabled=true], .disabled')) {
       if (!arrow() && number === 2 && tenders.length >= 20) run.notes.push(`"${word}": no page numbers were found, so only the first page was checked.`)
       break
     }
-    await click(next)
+    await click(next, `page ${number}`)
   }
   worked = job.done = true
   run.idle = run.busy = 0
@@ -181,17 +206,17 @@ async function findTenders(job) {
 
 async function openBidders(row) {
   const named = scope => [...scope.querySelectorAll(cfg.selectors.viewBidders)]
-  if (named(row)[0]) return click(named(row)[0])
+  if (named(row)[0]) return click(named(row)[0], 'View Selected Bidders')
   const dots = icons('results', row).at(-1)
   if (!dots) throw new Error('No Actions icons for this tender')
-  await click(dots)
+  await click(dots, 'last Actions icon')
   const opened = named(row)[0] ?? named(document).find(isVisible)
-  if (opened) return click(opened)
+  if (opened) return click(opened, 'View Selected Bidders')
   // The icon has no readable name: point at each one until its tooltip appears.
   for (const icon of icons('results', row)) {
     hover(icon)
     await sleep(500)
-    if (/View Selected Bidder/i.test(document.body.innerText)) return click(icon)
+    if (/View Selected Bidder/i.test(document.body.innerText)) return click(icon, 'View Selected Bidders, found by its tooltip')
     fire(icon, 'mouseout', 'mouseleave')
   }
   throw new Error('No "View Selected Bidders" icon for this tender')
@@ -244,17 +269,21 @@ async function readTenders(word) {
   while (run.tenders.length) {
     const [tender] = run.tenders, number = tender.tender_number
     say(`${word}: reading ${number}, ${run.total - run.tenders.length + 1} of ${run.total}. ${run.added} new awards so far. Keep this tab open.`)
-    if (await ask('claim', { number })) {
+    if (!(await ask('claim', { number }))) log(`  ${number}: another tab is reading it`)
+    else {
       try {
         const { category, ...rest } = tender
         const winners = await readWinners(tender)
-        run.added += (await ask('save', { category, tender: rest, winners })).added
+        const { added } = await ask('save', { category, tender: rest, winners })
+        run.added += added
+        log(`  ${number}: ${winners.length} winners read, ${added} new. Sent to the app.`)
         worked = true
         run.idle = run.busy = 0
         run.fresh = false
       } catch (e) {
         if (e instanceof Stop) throw e
         keepPage()
+        log(`  ${number} FAILED: ${e.message}`)
         // A session that has read something may simply have run out. A tender that ends two fresh ones is left out.
         const lost = await lostSession(e)
         if (lost && !(run.fresh && run.lostOn === number)) {
@@ -276,9 +305,10 @@ async function takeBreak(e) {
   if (++run.busy > 4) throw new Stop(`${e.message} It stayed busy after four breaks. Try again later.`)
   store.save(run)
   cfg.pauseMs = Math.min(cfg.pauseMs * 1.5, Math.max(cfg.pauseMs, 10000))
+  log(`${e.message} Break ${run.busy}.`)
   for (const end = Date.now() + cfg.busyWaitMs * 2 ** (run.busy - 1); Date.now() < end;) {
     if (stopping) throw new Stop('Stopped.')
-    say(`${e.message} Trying again in ${Math.ceil((end - Date.now()) / 1000)} seconds. ${run.added} new awards so far.`)
+    show(`${e.message} Trying again in ${Math.ceil((end - Date.now()) / 1000)} seconds. ${run.added} new awards so far.`)
     await sleep(1000)
   }
   delete document.documentElement.dataset.leadsStatus
@@ -299,7 +329,7 @@ async function finish(status, message) {
 async function collect() {
   working(true)
   stopping = worked = false
-  $('#page').hidden = true
+  problemPage = null
   try {
     say('Connecting to your app. This can take a minute.')
     const setup = await ask('setup')
@@ -322,7 +352,7 @@ async function collect() {
     if (!(e instanceof SessionEnded)) keepPage()
     let lost = false
     try { lost = await lostSession(e) } catch (e) { return finish('stopped', e.message) }
-    if (!lost) return finish('failed', `The run failed: ${e.message}. Select "Save page for support" and send the file.`)
+    if (!lost) return finish('failed', `The run failed: ${e.message}. Select "Save log" and send the file.`)
     if (++run.idle === 3) return finish('failed', 'KPPP ended 3 sessions in a row before anything could be read, so the run stopped.')
     // A fresh page asks for a new captcha. The run continues from the store.
     store.save(run)
@@ -333,6 +363,6 @@ async function collect() {
 }
 $('#go').onclick = () => { if (!run?.searches.length) run = null; resumed = false; collect() }
 $('#stop').onclick = () => { stopping = true; say('Stopping.') }
-say('Finds the winners of awarded tenders for your products and sends them to your app.')
+show('Finds the winners of awarded tenders for your products and sends them to your app.')
 run = store.load()
 if (run) { resumed = true; collect() }
