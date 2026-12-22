@@ -9,9 +9,10 @@
   "scripts": {
     "start": "node server.js",
     "demo": "node test/demo.js",
-    "test": "node --test test/app.test.js"
+    "test": "node --test test/*.test.js"
   },
   "dependencies": {
+    "hyparquet": "^1.35.3",
     "nodemailer": "^10.6.10",
     "playwright-core": "^1.66.1",
     "write-excel-file": "^4.1.21"

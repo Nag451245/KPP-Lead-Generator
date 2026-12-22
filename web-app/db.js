@@ -37,13 +37,17 @@ export function openDb(file) {
 }
 
 export const now = () => new Date().toISOString()
+// Marks awards that came from the open dataset, which has winners but no bid numbers or amounts.
+export const NO_BID = 'Not in open data'
 const tidy = s => (s ?? '').replace(/\s+/g, ' ').trim()
 
-// "SURESHA RAMEGOWDA( SURAM ENGINEERS )" -> person and company
+// "SURESHA RAMEGOWDA( SURAM ENGINEERS )" or "K REDDY (1)( LNR VENTURES )" -> person and company
 export function splitBidder(raw, company) {
   const text = tidy(raw)
-  const m = text.match(/^([^(]+)\((.+)\)$/)
+  const m = text.match(/^([^(]+?)\s*(?:\(\d+\)\s*)?\((.+)\)$/)
   if (tidy(company)) return { person: tidy(m ? m[1] : text), company: tidy(company) }
+  // "S KEMPARAJU (2)" has a number, not a company: use the person's name.
+  if (m && /^[\d\s]+$/.test(m[2])) return { person: tidy(m[1]), company: tidy(m[1]) }
   return m ? { person: tidy(m[1]), company: tidy(m[2]) } : { person: text, company: text }
 }
 
@@ -73,6 +77,8 @@ export function saveAward(db, a) {
   try {
     db.prepare('INSERT INTO companies (key, name, contact) VALUES (?, ?, ?) ON CONFLICT (key) DO NOTHING').run(key, company, person)
     const { id } = db.prepare('SELECT id FROM companies WHERE key = ?').get(key)
+    // Full details read from the portal replace the open dataset's short version.
+    if (a.bid_number !== NO_BID) db.prepare('DELETE FROM awards WHERE portal = ? AND tender_number = ? AND bid_number = ?').run(a.portal, tidy(a.tender_number), NO_BID)
     const { changes } = db.prepare(`INSERT INTO awards (first_seen, portal, tender_number, tender_name, category, entity, location,
         published, closing, grp, item_code, item_name, quantity, bidder_raw, bidder, company_id, bid_number, bid_amount, negotiated_amount)
         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)

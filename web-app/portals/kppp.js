@@ -61,6 +61,8 @@ export function kppp(page, cfg, { settle, checkpoint }) {
   }
 
   return {
+    sessionEnded: () => loc('sessionEnded').first().isVisible(),
+    onList: () => loc('resultsTable').first().isVisible(),
     captchaVisible: () => loc('captchaInput').first().isVisible(),
 
     async answerCaptcha(text) {
@@ -68,13 +70,15 @@ export function kppp(page, cfg, { settle, checkpoint }) {
       await click(loc('captchaSubmit').first())
     },
 
+    // Always a fresh session: old cookies would bring the ended one back.
     async open() {
+      await page.context().clearCookies()
       await page.goto(cfg.url, { waitUntil: 'domcontentloaded', timeout: 60000 })
       await settle()
       await click(loc('liveTenders').first())
-      await loc('captchaInput').or(loc('statusField')).first().waitFor({ timeout: 30000 })
+      await loc('captchaInput').or(loc('statusField')).first().waitFor({ timeout: cfg.waitMs })
       await checkpoint()
-      await loc('statusField').first().waitFor({ timeout: 30000 })
+      await loc('statusField').first().waitFor({ timeout: cfg.waitMs })
     },
 
     // Yields each page of tenders. The caller may open a tender before asking for the next page.
@@ -83,7 +87,7 @@ export function kppp(page, cfg, { settle, checkpoint }) {
       await choose('categoryField', category)
       await click(loc('search').first())
       await checkpoint()
-      await loc('resultsTable').or(loc('noResults')).first().waitFor({ timeout: 30000 })
+      await loc('resultsTable').or(loc('noResults')).first().waitFor({ timeout: cfg.waitMs })
       let previous = ''
       while (await loc('resultsTable').count()) {
         const tenders = await readRows()
@@ -107,8 +111,9 @@ export function kppp(page, cfg, { settle, checkpoint }) {
       const before = page.url()
       await click(loc('viewBidders').first())
       await checkpoint()
+      let listGone = false
       try {
-        await loc('groupPanel').first().waitFor({ timeout: 30000 })
+        await loc('groupPanel').first().waitFor({ timeout: cfg.waitMs })
         let count = 0
         for (let g = 0; g < await loc('groupPanel').count(); g++) {
           const panel = loc('groupPanel').nth(g)
@@ -127,10 +132,10 @@ export function kppp(page, cfg, { settle, checkpoint }) {
               for (let i = 0; i < n; i++) {
                 await click(links.nth(i))
                 const popup = loc('popup').last()
-                await popup.waitFor({ timeout: 15000 })
+                await popup.waitFor({ timeout: cfg.waitMs })
                 const winner = readLabels(await popup.innerText(), cfg.popupLabels, await popup.locator('button').allInnerTexts())
                 await click(popup.locator(s.popupClose).first())
-                await popup.waitFor({ state: 'hidden', timeout: 15000 })
+                await popup.waitFor({ state: 'hidden', timeout: cfg.waitMs })
                 onWinner({ ...tender, ...item, grp, ...winner })
                 count++
               }
@@ -138,12 +143,17 @@ export function kppp(page, cfg, { settle, checkpoint }) {
           }
         }
         if (!count) throw new Error('No bidders found on the Selected Bidders page')
+      } catch (e) {
+        listGone = await loc('sessionEnded').count() > 0
+        throw e
       } finally {
-        // Always return to the results list so the next tender can be read.
-        if (await loc('popup').count()) await page.keyboard.press('Escape')
-        if (await loc('back').count()) await click(loc('back').first())
-        else if (page.url() !== before) { await page.goBack(); await settle() }
-        await loc('resultsTable').first().waitFor({ timeout: 30000 })
+        // Always return to the results list so the next tender can be read, unless the session is over.
+        if (!listGone) {
+          if (await loc('popup').count()) await page.keyboard.press('Escape')
+          if (await loc('back').count()) await click(loc('back').first())
+          else if (page.url() !== before) { await page.goBack(); await settle() }
+          await loc('resultsTable').first().waitFor({ timeout: cfg.waitMs })
+        }
       }
     },
   }

@@ -5,9 +5,11 @@
   "status": "Awarded",
   "windowDays": 90,
   "pauseMs": 2000,
+  "waitMs": 30000,
   "captchaMinutes": 10,
   "selectors": {
     "liveTenders": "a:has-text('Live Tenders'), button:has-text('Live Tenders')",
+    "sessionEnded": "text=/session (has |is |was )?(been )?(expired|ended|timed out|invalid)|(log|sign) ?in again/i",
     "captchaInput": "input[placeholder*='captcha' i], input[name*='captcha' i], input[id*='captcha' i], input[formcontrolname*='captcha' i]",
     "captchaSubmit": "button:has-text('Check')",
     "statusField": "select[name*='status' i], select[formcontrolname*='status' i], mat-select[formcontrolname*='status' i]",

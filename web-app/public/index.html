@@ -43,7 +43,8 @@
   <h1>Tender award leads</h1>
   <span id="status" role="status" class="soft"></span>
   <button id="stop" hidden>Stop</button>
-  <button id="run" class="main">Collect awards</button>
+  <button id="import" class="main">Get latest awards</button>
+  <button id="run">Collect from KPPP</button>
   <a class="button" href="/awards.xlsx">Download Excel</a>
 </header>
 <main>
@@ -104,12 +105,13 @@ const views = {
         rows.map(a => el('tr', {}, td(date(a.first_seen)), td(el('div', {}, a.tender_name, el('div', { className: 'soft' }, a.tender_number))), td(a.category),
           td(el('div', {}, a.entity, el('div', { className: 'soft' }, a.location))), td(a.item_name || a.item_code),
           td(el('div', {}, a.company, el('div', { className: 'soft' }, a.bidder === a.company ? '' : a.bidder))), td(a.bid_number), td(a.bid_amount, 'num'))),
-        q ? 'No awards match your search.' : 'No awards yet. Select "Collect awards" to read the portal.'))
+        q ? 'No awards match your search.' : 'No awards yet. Select "Get latest awards".'))
     }
     search.oninput = () => fill().catch(e => say(e.message, true))
     await fill()
     return [el('div', { className: 'bar' }, el('label', {}, 'Search tender, company or place', search)),
-      el('p', { className: 'soft' }, 'A bid amount may cover the whole bid, so do not add amounts across items.'), box]
+      el('p', { className: 'soft' }, 'A bid amount may cover the whole bid, so do not add amounts across items. Awards marked "Not in open data" come from ',
+        el('a', { href: 'https://github.com/Vonter/blr-tenders-bids', target: '_blank', rel: 'noreferrer' }, 'blr-tenders-bids'), ' (ODbL): Bengaluru bodies only, without amounts.'), box]
   },
   async Companies() {
     const rows = await api('companies')
@@ -175,6 +177,10 @@ for (const name of Object.keys(views)) $('nav').append(el('button', { onclick: e
 } }, name))
 
 $('#run').onclick = () => act(() => api('run', {}), '').then(poll)
+$('#import').onclick = ev => {
+  ev.target.disabled = true; say('Getting the latest awards. This takes a few seconds.')
+  act(() => api('import', {}), r => `${r.added} new award(s) from ${r.found} recently awarded tenders.`).finally(() => { ev.target.disabled = false })
+}
 $('#stop').onclick = () => act(() => api('stop', {}), '')
 $('#captchaForm').onsubmit = ev => {
   ev.preventDefault()

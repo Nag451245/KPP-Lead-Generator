@@ -1,20 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import { createApp } from '../app.js'
-import { createCollector } from '../collector.js'
-import { listAwards, listRuns, money, openDb, parseDate, saveAward, splitBidder } from '../db.js'
+import { NO_BID, listAwards, money, openDb, parseDate, saveAward, splitBidder } from '../db.js'
 import { approveAndSend, createDrafts } from '../emails.js'
 import { workbook } from '../excel.js'
-import { startMock } from './mock-portal.js'
+import { saveRow } from '../open-data.js'
 
-const config = JSON.parse(readFileSync(new URL('../portals/kppp.json', import.meta.url), 'utf8'))
 const award = { portal: 'KPPP', tender_number: 'T1', tender_name: 'Laptops', grp: 'G1', item_code: 'I1', bidder_raw: 'ASHA RAO( ASHA TRADERS )', bid_number: 'B1', bid_amount: '₹2,98,800' }
-const until = async (ok, ms = 20000) => { for (const end = Date.now() + ms; !ok();) { if (Date.now() > end) throw new Error('Timed out'); await new Promise(r => setTimeout(r, 50)) } }
 
 test('parsing', () => {
   assert.deepEqual(splitBidder('SURESHA RAMEGOWDA( SURAM ENGINEERS AND CONTRACTORS )'), { person: 'SURESHA RAMEGOWDA', company: 'SURAM ENGINEERS AND CONTRACTORS' })
   assert.deepEqual(splitBidder('ROADCO'), { person: 'ROADCO', company: 'ROADCO' })
+  assert.deepEqual(splitBidder('K REDDY (1)( LNR (INDIA) LTD )'), { person: 'K REDDY', company: 'LNR (INDIA) LTD' })
+  assert.deepEqual(splitBidder('S KEMPARAJU (2)'), { person: 'S KEMPARAJU', company: 'S KEMPARAJU' })
   assert.equal(money('₹2,98,800'), 298800)
   assert.equal(money('Rs. 1,000.50'), 1000.5)
   assert.equal(money(''), null)
@@ -33,37 +31,30 @@ test('an award is stored once, and broken records are refused', async () => {
   assert.equal(file.subarray(0, 2).toString(), 'PK')
 })
 
-test('collector: captcha pause, all items, second run adds nothing, refusal stops the run', { timeout: 60000 }, async t => {
-  const mock = await startMock()
-  t.after(mock.close)
+test('open data: every winner once, then replaced by full portal details', () => {
   const db = openDb(':memory:')
-  const c = createCollector(db, { ...config, url: mock.url, pauseMs: 20 }, { headless: true })
-  const run = async () => {
-    const finished = c.start()
-    await until(() => c.state.status === 'captcha' || c.state.status === 'idle')
-    if (c.state.status === 'captcha') {
-      assert.equal((await c.screenshot()).subarray(1, 4).toString(), 'PNG')
-      await c.answer('WRONG')
-      assert.equal(c.state.status, 'captcha')
-      await c.answer('Q7RX')
-    }
-    await finished
-    return c.state.message
+  const row = { tenderNumber: 'T1', title: 'Road', department: 'BMTC', category: 'WORKS', publishedDate: '2026-07-18T08:40:47+05:30', closingDate: null, biddersJson: '["ASHA RAO( ASHA TRADERS )","ROADCO"]' }
+  assert.equal(saveRow(db, row), 2)
+  assert.equal(saveRow(db, row), 0)
+  assert.deepEqual([listAwards(db)[0].category, listAwards(db)[0].published, listAwards(db)[0].bid_number], ['Works', '18-07-2026', NO_BID])
+  assert.equal(saveAward(db, award), true)
+  assert.deepEqual(listAwards(db).map(a => a.bid_number), ['B1'])
+  assert.equal(saveRow(db, row), 0)
+})
+
+test('with a password set, everything except the health check needs it', async t => {
+  const server = createApp({ db: openDb(':memory:'), collector: { state: { status: 'idle' } }, password: 'pa:ss' })
+  await new Promise(r => server.listen(0, '127.0.0.1', r))
+  t.after(() => server.close())
+  const status = async (path, pass) => (await fetch(`http://127.0.0.1:${server.address().port}${path}`,
+    { headers: pass ? { authorization: `Basic ${btoa(`nag:${pass}`)}` } : {} })).status
+  assert.equal(await status('/healthz'), 200)
+  for (const path of ['/', '/api/awards', '/awards.xlsx']) {
+    assert.equal(await status(path), 401)
+    assert.equal(await status(path, 'wrong'), 401)
+    assert.equal(await status(path, 'pa:ss'), 200)
   }
-  assert.equal(await run(), 'Finished: 5 found, 5 new awards, 1 skipped, 1 failed.')
-  const laptop = listAwards(db).find(a => a.item_name === 'Laptop')
-  assert.deepEqual([laptop.category, laptop.entity, laptop.quantity, laptop.bidder, laptop.bid_amount, laptop.negotiated_amount],
-    ['Goods', 'Test Department', '5', 'SURESHA RAMEGOWDA', '₹2,98,800', ''])
-  assert.equal(db.prepare('SELECT count(*) n FROM companies').get().n, 3)
-  assert.match(listRuns(db).find(r => r.category === 'Works').notes, /T\/BAD/)
-  assert.match(listRuns(db).find(r => r.category === 'Services').notes, /zero tenders/)
-
-  assert.equal(await run(), 'Finished: 5 found, 0 new awards, 4 skipped, 1 failed.')
-  assert.equal(listAwards(db).length, 5)
-
-  mock.refuse(403)
-  assert.match(await run(), /error 403/)
-  assert.equal(listRuns(db)[0].status, 'failed')
+  assert.equal(await status('/api/awards?limit=0', 'pa:ss'), 400)
 })
 
 test('emails: one per company, only after approval, never to an opted-out address', async () => {

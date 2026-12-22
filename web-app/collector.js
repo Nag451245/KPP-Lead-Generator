@@ -3,9 +3,13 @@ import { kppp } from './portals/kppp.js'
 import { now, parseDate, saveAward } from './db.js'
 
 class Stop extends Error {}
+class SessionEnded extends Error {}
+const MAX_IDLE_SESSIONS = 3
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
 async function launch(headless) {
+  // On Render only the bundled Chromium exists; on a Windows PC, use the installed browser.
+  if (process.platform === 'linux') return chromium.launch({ headless: true })
   for (const channel of ['msedge', 'chrome']) {
     try { return await chromium.launch({ channel, headless }) } catch (e) { if (channel === 'chrome') throw e }
   }
@@ -13,7 +17,7 @@ async function launch(headless) {
 
 export function createCollector(db, cfg, { headless = false } = {}) {
   const state = { status: 'idle', message: 'Ready to run.' }
-  let page, adapter, stopping, blockedBy, pending
+  let page, adapter, stopping, blockedBy, pending, unauthorised, worked
 
   const set = (status, message) => Object.assign(state, { status, message })
 
@@ -23,6 +27,7 @@ export function createCollector(db, cfg, { headless = false } = {}) {
     for (const end = Date.now() + 30000; pending.size && Date.now() < end;) await sleep(100)
     if (blockedBy) throw new Stop(`The portal answered with error ${blockedBy}, so the run stopped.`)
     if (stopping) throw new Stop('Stopped by the operator.')
+    if (unauthorised || await adapter.sessionEnded()) throw new SessionEnded('The portal ended the session.')
   }
 
   // Pauses for a person whenever a captcha is on screen.
@@ -43,34 +48,67 @@ export function createCollector(db, cfg, { headless = false } = {}) {
 
   function log(category) {
     const { lastInsertRowid: id } = db.prepare("INSERT INTO runs (started, portal, category, status) VALUES (?,?,?,'running')").run(now(), cfg.id, category)
-    const c = { found: 0, added: 0, skipped: 0, failed: 0, notes: [] }
+    const c = { found: 0, added: 0, skipped: 0, failed: 0, read: 0, sessions: 0, notes: [] }
     return Object.assign(c, {
       save: (status = 'running') => db.prepare('UPDATE runs SET found=?, added=?, skipped=?, failed=?, status=?, notes=? WHERE id=?')
         .run(c.found, c.added, c.skipped, c.failed, status, c.notes.join('\n'), id),
     })
   }
 
+  // After the first page of results, losing the results list also means the session is gone.
+  const lostSession = async e => e instanceof SessionEnded || (!(e instanceof Stop) && worked && !(await adapter.onList()))
+
+  // The portal may log us out at any time. Each finished tender is already saved, so open a new session
+  // (a person types its captcha), search again and carry on with the tenders not yet read.
   async function collect(category, c) {
+    const seen = new Set(), lostOn = new Set()
+    for (let idle = 0, lost = false; ;) {
+      const before = c.read
+      try {
+        if (lost) { unauthorised = worked = false; await adapter.open() }
+        await readList(category, c, seen, lostOn)
+        break
+      } catch (e) {
+        if (!(await lostSession(e))) throw e
+        lost = true
+        c.sessions++
+        idle = c.read > before ? 0 : idle + 1
+        if (idle === MAX_IDLE_SESSIONS) throw new Stop(`The portal ended ${idle} sessions in a row before one tender could be read, so the run stopped.`)
+        set('running', `${category}: the portal ended the session. Opening a new one.`)
+      }
+    }
+    if (c.sessions) c.notes.push(`The portal ended the session ${c.sessions} time(s). Collection continued each time.`)
+    if (!c.found) c.notes.push('Found zero tenders. Check the portal by hand: its page may have changed.')
+  }
+
+  async function readList(category, c, seen, lostOn) {
     const oldest = new Date(Date.now() - cfg.windowDays * 86400000)
     const done = db.prepare('SELECT 1 FROM tenders_done WHERE portal = ? AND tender_number = ?')
     for await (const tenders of adapter.list(category)) {
+      worked = true
       for (const tender of tenders) {
-        c.found++
+        if (seen.has(tender.tender_number)) continue
         const closing = parseDate(tender.closing)
-        if ((closing && closing < oldest) || done.get(cfg.id, tender.tender_number)) { c.skipped++; c.save(); continue }
+        if ((closing && closing < oldest) || done.get(cfg.id, tender.tender_number)) { seen.add(tender.tender_number); c.found++; c.skipped++; c.save(); continue }
         set('running', `${category}: reading ${tender.tender_number}`)
         try {
           await adapter.winners(tender, w => { if (saveAward(db, { ...w, portal: cfg.id, category })) c.added++ })
           db.prepare('INSERT OR IGNORE INTO tenders_done VALUES (?,?,?)').run(cfg.id, tender.tender_number, now())
+          c.read++
         } catch (e) {
           if (e instanceof Stop) throw e
+          // A tender gets one more try in a new session. If it ends that one too, leave it and move on.
+          const lost = await lostSession(e)
+          if (lost && !lostOn.has(tender.tender_number)) { lostOn.add(tender.tender_number); throw e }
           c.failed++
           c.notes.push(`${tender.tender_number}: ${e.message.split('\n')[0]}`)
+          if (lost) { seen.add(tender.tender_number); c.found++; c.save(); throw e }
         }
+        seen.add(tender.tender_number)
+        c.found++
         c.save()
       }
     }
-    if (!c.found) c.notes.push('Found zero tenders. Check the portal by hand: its page may have changed.')
   }
 
   async function run() {
@@ -83,7 +121,9 @@ export function createCollector(db, cfg, { headless = false } = {}) {
       page.on('request', r => ours(r) && pending.add(r))
       page.on('requestfinished', r => pending.delete(r))
       page.on('requestfailed', r => pending.delete(r))
-      page.on('response', r => { if (ours(r.request()) && (r.status() === 403 || r.status() === 429 || r.status() >= 500)) blockedBy = r.status() })
+      page.on('response', r => { if (ours(r.request()) && (r.status() === 403 || r.status() === 429 || r.status() >= 500)) blockedBy = r.status()
+        // Before the first results a 401 can be normal for a visitor who is not signed in.
+        if (worked && ours(r.request()) && r.status() === 401) unauthorised = true })
       adapter = kppp(page, cfg, { settle, checkpoint })
       c = log('Opening')
       await adapter.open()
@@ -115,7 +155,7 @@ export function createCollector(db, cfg, { headless = false } = {}) {
     state,
     start() {
       if (state.status !== 'idle') throw new Error('A run is already in progress')
-      stopping = false; blockedBy = null; pending = new Set()
+      stopping = unauthorised = worked = false; blockedBy = null; pending = new Set()
       set('starting', 'Opening the portal.')
       return run()
     },

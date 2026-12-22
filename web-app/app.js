@@ -1,4 +1,5 @@
 import http from 'node:http'
+import { createHash, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { getSettings, listAwards, listCompanies, listEmails, listRuns, now } from './db.js'
 import { REQUIRED, approveAndSend, createDrafts, isEmail } from './emails.js'
@@ -7,6 +8,11 @@ import { workbook } from './excel.js'
 const PAGE = new URL('./public/index.html', import.meta.url)
 // shortcut: the screen shows the newest 500 awards, add paging when searching is not enough. Excel has them all.
 const SCREEN_LIMIT = 500
+
+const hash = s => createHash('sha256').update(s).digest()
+// HTTP Basic login. Any user name works; only the password is checked.
+const loggedIn = (header, password) => timingSafeEqual(
+  hash(Buffer.from((header ?? '').replace(/^Basic /i, ''), 'base64').toString().replace(/^[^:]*:/, '')), hash(password))
 
 async function readJson(req) {
   let body = ''
@@ -17,7 +23,7 @@ async function readJson(req) {
   return JSON.parse(body || '{}')
 }
 
-export function createApp({ db, collector, mailer }) {
+export function createApp({ db, collector, mailer, password, importAwards }) {
   const activeCompany = id => {
     const c = db.prepare('SELECT * FROM companies WHERE id = ?').get(id)
     if (!c) throw new Error('Company not found')
@@ -27,7 +33,11 @@ export function createApp({ db, collector, mailer }) {
 
   const get = {
     '/api/state': () => ({ ...collector.state, canSend: !!mailer }),
-    '/api/awards': url => listAwards(db, url.searchParams.get('q') ?? '', SCREEN_LIMIT),
+    '/api/awards': url => {
+      const limit = Number(url.searchParams.get('limit') ?? SCREEN_LIMIT)
+      if (!Number.isInteger(limit) || limit < 1) throw new Error('limit must be a whole number above 0')
+      return listAwards(db, url.searchParams.get('q') ?? '', limit)
+    },
     '/api/companies': () => listCompanies(db),
     '/api/emails': () => listEmails(db),
     '/api/runs': () => listRuns(db),
@@ -36,6 +46,7 @@ export function createApp({ db, collector, mailer }) {
 
   const post = {
     '/api/run': () => { collector.start() },
+    '/api/import': () => importAwards(),
     '/api/stop': () => collector.stop(),
     '/api/captcha': b => collector.answer(b.text),
     '/api/company': b => {
@@ -66,8 +77,11 @@ export function createApp({ db, collector, mailer }) {
       res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', ...headers }).end(body)
     const json = (status, value) => send(status, 'application/json', JSON.stringify(value ?? {}))
     try {
-      // The app has no login, so it answers this PC only: other host names and cross-site forms are refused.
-      if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host ?? '')) return json(403, { error: 'Open this app on the PC it runs on' })
+      if (req.url === '/healthz') return json(200, { ok: true })
+      // Without a password the app answers this PC only: other host names and cross-site forms are refused.
+      if (password) {
+        if (!loggedIn(req.headers.authorization, password)) return send(401, 'application/json', '{"error":"Log in first"}', { 'www-authenticate': 'Basic realm="Tender award leads", charset="UTF-8"' })
+      } else if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host ?? '')) return json(403, { error: 'Open this app on the PC it runs on' })
       const url = new URL(req.url, 'http://localhost')
       if (req.method === 'GET') {
         if (url.pathname === '/') return send(200, 'text/html; charset=utf-8', readFileSync(PAGE))
