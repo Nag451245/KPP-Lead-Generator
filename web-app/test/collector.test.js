@@ -42,7 +42,7 @@ describe('collector', { concurrency: 3 }, () => {
     await c.answer('Q7RX')
     await over
     // Closed over 90 days ago: the bags and both old laptops.
-    assert.equal(c.state.message, 'Finished: 6 found, 6 new awards, 3 skipped, 0 failed.')
+    assert.equal(c.state.message, 'Finished: 6 found, 5 new awards, 3 skipped, 0 failed.')
     const a = listAwards(db).find(a => a.tender_number === 'RDPR/1' && a.item_code === 'LP-1001' && a.grp === 'Default' && a.bid_number === 'B1')
     assert.deepEqual([a.category, a.entity, a.item_name, a.quantity, a.bidder, a.company, a.bid_amount, a.negotiated_amount, a.est_value],
       ['Goods', 'Rural Development and Panchayat Raj Department', 'LAPTOPS', '2', 'SURESHA RAMEGOWDA', 'SURAM ENGINEERS AND CONTRACTORS', '298800.00', '', 212672])
@@ -106,7 +106,7 @@ describe('collector', { concurrency: 3 }, () => {
     test(`carries on after a logout every tender (${notice ? 'with' : 'without'} a message)`, { timeout: 90000 }, async t => {
       const { db, c } = await setUp(t, { mock: { limit: 1, notice }, waitMs: 2500 })
       assert.equal(await runToEnd(c), 3)
-      assert.equal(c.state.message, 'Finished: 6 found, 6 new awards, 3 skipped, 0 failed.')
+      assert.equal(c.state.message, 'Finished: 6 found, 5 new awards, 3 skipped, 0 failed.')
       assert.match(listRuns(db)[0].notes, /ended the session 2 time/)
     })
 

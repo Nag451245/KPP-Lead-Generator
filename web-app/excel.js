@@ -10,12 +10,12 @@ const SHEETS = {
     col('Tender name', r => r.tender_name, 40), col('Category', r => r.category, 12), col('Procuring entity', r => r.entity, 30),
     col('Location', r => r.location), col('Published date', r => r.published), col('Closing date', r => r.closing),
     col('Group', r => r.grp), col('Item code', r => r.item_code), col('Item name', r => r.item_name, 30), col('Quantity', r => r.quantity, 10),
-    col('Bidder', r => r.bidder, 25), col('Company', r => r.company, 35), col('Bidder as shown on portal', r => r.bidder_raw, 40),
+    col('Bidder', r => r.bidder, 25), col('Company', r => r.company, 35), col('Email', r => r.email, 30), col('Phone', r => r.phone), col('Bidder as shown on portal', r => r.bidder_raw, 40),
     col('Bid number', r => r.bid_number), col('Bid amount', r => money(r.bid_amount) ?? r.bid_amount),
     col('Negotiated amount', r => money(r.negotiated_amount) ?? r.negotiated_amount), col('Tender estimate', r => r.est_value)]],
   Companies: [listCompanies, [
-    col('Company', r => r.name, 35), col('Contact person', r => r.contact, 25), col('Email', r => r.email, 30),
-    col('Email source', r => r.email_source, 35), col('Date verified', r => r.verified_on), col('Awards won', r => r.awards_won, 12),
+    col('Company', r => r.name, 35), col('Contact person', r => r.contact, 25), col('Email', r => r.email, 30), col('Phone', r => r.phone),
+    col('Website', r => r.website, 30), col('Address', r => r.address, 40), col('Source', r => r.email_source, 35), col('Date verified', r => r.verified_on), col('Awards won', r => r.awards_won, 12),
     col('Contact status', r => r.status)]],
   'Email log': [listEmails, [
     col('Company', r => r.company, 35), col('Tender number', r => r.tender_number, 28), col('Subject', r => r.subject, 45),

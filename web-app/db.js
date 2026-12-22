@@ -22,7 +22,7 @@ export function openDb(file) {
     PRAGMA foreign_keys = ON;
     CREATE TABLE IF NOT EXISTS companies (
       id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, name TEXT NOT NULL, contact TEXT,
-      email TEXT, email_source TEXT, verified_on TEXT,
+      email TEXT, email_source TEXT, verified_on TEXT, phone TEXT, website TEXT, address TEXT,
       status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','opted_out','bounced')));
     CREATE TABLE IF NOT EXISTS awards (
       id INTEGER PRIMARY KEY, first_seen TEXT NOT NULL, portal TEXT NOT NULL, tender_number TEXT NOT NULL,
@@ -48,8 +48,10 @@ export function openDb(file) {
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `)
   // Databases made before these columns existed.
-  const have = db.prepare('PRAGMA table_info(awards)').all().map(c => c.name)
-  for (const c of ['awarded TEXT', 'est_value INTEGER']) if (!have.includes(c.split(' ')[0])) db.exec(`ALTER TABLE awards ADD COLUMN ${c}`)
+  for (const [table, cols] of [['awards', ['awarded TEXT', 'est_value INTEGER']], ['companies', ['phone TEXT', 'website TEXT', 'address TEXT']]]) {
+    const have = db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name)
+    for (const c of cols) if (!have.includes(c.split(' ')[0])) db.exec(`ALTER TABLE ${table} ADD COLUMN ${c}`)
+  }
   recover(db)
   return db
 }
@@ -59,6 +61,23 @@ export function recover(db) {
   db.exec(`UPDATE runs SET status = 'interrupted', notes = trim(notes || char(10) || 'The app restarted during this run, possibly because the server ran out of memory. Start it again to continue.') WHERE status = 'running';
            UPDATE emails SET status = 'unknown', result = 'App closed while sending. Check the sent folder.' WHERE status = 'sending'`)
 }
+
+// Removes what older versions kept besides the products: other Bengaluru tenders, other items of KPPP tenders, and
+// companies left without awards unless someone worked on them. Runs once, so a later change of the product list deletes nothing.
+export function keepProducts(db) {
+  if (db.prepare("SELECT 1 FROM settings WHERE key = 'only_products'").get()) return
+  const { products } = getSettings(db)
+  db.exec('BEGIN')
+  try {
+    db.prepare('DELETE FROM awards WHERE bid_number = ? AND NOT is_product(tender_name, ?)').run(NO_BID, products)
+    db.prepare(`DELETE FROM awards WHERE bid_number <> ? AND NOT is_product(${ITEM}, ?) AND (portal, tender_number) IN
+      (SELECT portal, tender_number FROM awards WHERE bid_number <> ? AND is_product(${ITEM}, ?))`).run(NO_BID, products, NO_BID, products)
+    db.exec(`DELETE FROM companies WHERE status = 'active' AND coalesce(email, phone, website, address) IS NULL
+      AND id NOT IN (SELECT company_id FROM awards) AND id NOT IN (SELECT company_id FROM emails);
+      INSERT INTO settings VALUES ('only_products', 'done'); COMMIT`)
+  } catch (e) { db.exec('ROLLBACK'); throw e }
+}
+const ITEM = "item_code || ' ' || coalesce(item_name, '')"
 
 export const now = () => new Date().toISOString()
 // Marks awards that came from the open dataset, which has winners but no bid numbers or amounts.
@@ -141,7 +160,9 @@ export function siftTenders(db, { id, windowDays }, tenders) {
 export function saveTender(db, { id }, category, tender, winners) {
   if (!winners.length) throw new Error('No bidders found for this tender')
   const est_value = Math.round(money(tender.est_value)) || null
-  const added = winners.filter(w => saveAward(db, { ...tender, ...w, est_value, portal: id, category })).length
+  // Only the items named like a product. When there are none, such as "As per annexure", all of them.
+  const { products } = getSettings(db), mine = winners.filter(w => isProduct(`${w.item_code} ${w.item_name}`, products))
+  const added = (mine.length ? mine : winners).filter(w => saveAward(db, { ...tender, ...w, est_value, portal: id, category })).length
   db.prepare('INSERT OR IGNORE INTO tenders_done VALUES (?,?,?)').run(id, tender.tender_number, now())
   return added
 }
@@ -150,7 +171,7 @@ export function saveTender(db, { id }, category, tender, winners) {
 const AWARD_DATE = "coalesce(a.awarded, substr(a.first_seen, 1, 10))"
 const NAMES = "a.tender_name || ' ' || a.item_name"
 export const listAwards = (db, { q = '', from = '', to = '', entity = '', category = '', products = '' } = {}, limit = -1) => db.prepare(`
-  SELECT a.*, ${AWARD_DATE} AS award_date, c.name AS company FROM awards a JOIN companies c ON c.id = a.company_id
+  SELECT a.*, ${AWARD_DATE} AS award_date, c.name AS company, c.email, c.phone FROM awards a JOIN companies c ON c.id = a.company_id
   WHERE instr(lower(a.tender_number || ' ' || a.tender_name || ' ' || a.entity || ' ' || a.location || ' ' || c.name || ' ' || a.bidder || ' ' || a.item_name), lower(:q)) > 0
     AND (:from = '' OR ${AWARD_DATE} >= :from) AND (:to = '' OR ${AWARD_DATE} <= :to)
     AND (:entity = '' OR a.entity = :entity) AND (:category = '' OR a.category = :category)

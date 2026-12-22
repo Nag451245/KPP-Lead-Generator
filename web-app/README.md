@@ -5,20 +5,13 @@ A future desktop app belongs in its own folder beside this one.
 
 ## Where the awards come from
 
-| | Get latest awards | Collect from KPPP |
-|---|---|---|
-| Source | Open dataset [blr-tenders-bids](https://github.com/Vonter/blr-tenders-bids) | The KPPP portal, read in a browser on the server |
-| Captcha | None | A person types it in the web page |
-| Runs | Once a day by itself while the app is awake, or with the button | With the button |
-| Covers | Bengaluru government bodies | All of Karnataka |
-| Bid amounts, items, bid numbers | No | Yes |
+They come from the KPPP portal, for all of Karnataka: the Chrome extension in `extension/` reads them in a person's own browser, and a copy of the app on a PC can read them itself. A person types the captcha.
+Once a day, awards of Bengaluru bodies are added from the open dataset [blr-tenders-bids](https://github.com/Vonter/blr-tenders-bids), without bid amounts. It is under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/): credit it, and if you publish a database built from it, share that under the same licence.
+Only tenders and items named like the products under Settings are kept.
+KPPP does not publish contact details. Under Companies, find the company's website with the links there. Paste its address, and the app reads the email and phone number from it for a person to check and save.
 
 **Products.** Under Settings, list the words you look for, such as `desktop, laptop, keyboard`. KPPP is searched for each word in the tender name (Advanced Search), under Goods with status Awarded, and email drafts go only to their winners.
-A tender with a general name, such as "Office items", is missed even if it includes laptops. The open dataset has very few electronics awards (about 3 a year).
-
-When KPPP details arrive for a tender that came from the open dataset, they replace the short version.
-The dataset is under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/): credit it, and if you publish a database built from it, share that under the same licence.
-It is one volunteer's project and could stop at any time. A run that finds nothing says so under History.
+A tender with a general name, such as "Office items", is missed even if it includes laptops.
 
 ## Put it online: Firebase and Render, both free
 
@@ -62,7 +55,7 @@ It gets labels, column names and pauses from `portals/kppp.json` through `GET /a
 A PC with Node 24 can also run the whole app with `Start on my computer.bat`; that data stays on the PC.
 
 **Limits of the free plans**
-- Render stops the app after 15 minutes without a visitor, and the next visit takes about a minute. The daily import then runs when someone opens the app.
+- Render stops the app after 15 minutes without a visitor, and the next visit takes about a minute.
 - Keep the page open during a KPPP collection, or Render may stop it. Finished tenders are kept.
 - Render's free plan has 512 MB of memory, which may be too little for reading KPPP in a browser.
 - Render's free plan blocks email ports 25, 465 and 587. Use a mail provider that offers port 2525.
@@ -88,7 +81,6 @@ Same address and password as the web page. Send the password as HTTP Basic, with
 
 | Request | Does |
 |---|---|
-| `POST /api/import` | Starts fetching the open dataset; `importing` and `importMessage` in `/api/state` tell how it went |
 | `POST /api/run`, `POST /api/stop` | Starts or stops a KPPP collection |
 | `GET /api/state` | Progress; `status` is `captcha` when one is waiting |
 | `GET /api/captcha.png`, `POST /api/captcha` `{"text":"..."}` | Shows the captcha to a person, and passes on their answer |

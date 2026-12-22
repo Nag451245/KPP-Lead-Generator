@@ -77,8 +77,7 @@
     <span id="status" role="status"></span>
     <span id="actions" class="actions" hidden>
       <button id="stop" hidden>Stop</button>
-      <button id="import" class="main">Get latest awards</button>
-      <button id="run">Collect from KPPP</button>
+      <button id="run" class="main">Collect from KPPP</button>
       <button id="logout">Log out</button>
     </span>
   </div>
@@ -205,18 +204,20 @@ async function filtered(draw, extra) {
 }
 const excel = () => el('button', { className: 'main', onclick: () => { location.href = `/awards.xlsx?${query()}` } }, 'Download Excel')
 // shortcut: the page shows 500 rows at most, add paging when people need to scroll further. Excel has them all.
-const awardTable = rows => [table(['Award date', 'Tender', 'Department', 'Item', 'Winner', '#Tender estimate', '#Winning bid'], rows.slice(0, 500).map(a => el('tr', {},
+const awardTable = rows => [table(['Award date', 'Tender', 'Department', 'Item', 'Winner', 'Contact', '#Tender estimate', '#Winning bid'], rows.slice(0, 500).map(a => el('tr', {},
     td(two(date(a.award_date), !a.awarded && 'First seen'), 'day'), td(two(el('div', { className: 'clamp', title: a.tender_name }, a.tender_name), a.tender_number)), td(two(a.entity, a.category)),
-    td(a.item_name || a.item_code), td(two(a.company, a.bidder !== a.company && a.bidder)), td(a.est_value ? rupees(a.est_value) : '', 'num'), td(a.bid_amount || el('span', { className: 'soft' }, 'Not known'), 'num'))),
+    td(a.item_name || a.item_code), td(two(a.company, a.bidder !== a.company && a.bidder)), td(contact(a)), td(a.est_value ? rupees(a.est_value) : '', 'num'), td(a.bid_amount || el('span', { className: 'soft' }, 'Not known'), 'num'))),
   'No awards match these filters.'), rows.length > 500 && el('p', { className: 'soft' }, `Showing the newest 500 of ${count(rows.length)}. Excel has them all.`)]
-const source = () => el('p', { className: 'soft' }, 'Awards for Bengaluru bodies come from ', el('a', { href: 'https://github.com/Vonter/blr-tenders-bids', target: '_blank', rel: 'noreferrer' }, 'blr-tenders-bids'),
-  ' (ODbL). The estimate is the department\'s own figure, not the winning bid.')
+const source = () => el('p', { className: 'soft' }, 'Bengaluru awards without a winning bid come from ', el('a', { href: 'https://github.com/Vonter/blr-tenders-bids', target: '_blank', rel: 'noreferrer' }, 'blr-tenders-bids'),
+  ' (ODbL). The tender estimate is the department\'s own figure.')
+// A winner's email and phone, or a way to add them.
+const contact = a => (a.email || a.phone ? two(a.email || a.phone, a.email && a.phone) : el('button', { className: 'link', onclick: () => { companyFilter.q = a.company; companyFilter.show = 'all'; go('Companies') }, aria: { label: `Add contact for ${a.company}` } }, 'Add contact'))
 
 let canSend = false
 const views = {
   async Dashboard() {
     const [all, companies, emails, mine, settings] = await Promise.all([awards(), api('companies'), api('emails'), awards('products=mine'), api('settings')])
-    if (!all.length) return [el('div', { className: 'panel empty' }, 'No awards yet. Select "Get latest awards" to load the last 90 days.')]
+    if (!all.length) return [el('div', { className: 'panel empty' }, 'No awards yet. Select "Collect from KPPP" to get some.')]
     const weeks = Array.from({ length: 13 }, (_, i) => ({ from: iso((12 - i) * 7 + 6), to: iso((12 - i) * 7), rows: [] }))
     for (const a of all) weeks.find(w => a.award_date >= w.from && a.award_date <= w.to)?.rows.push(a)
     const recent = weeks.flatMap(w => w.rows), per = Math.max(1, Math.ceil(Math.max(...weeks.map(w => w.rows.length)) / 60)), week = weeks[12]
@@ -255,25 +256,39 @@ const views = {
     const kind = c => (c.status !== 'active' ? 'blocked' : c.email ? 'ready' : 'missing')
     const fill = () => {
       const q = companyFilter.q.toLowerCase(), rows = all.filter(c => (companyFilter.show === 'all' || kind(c) === companyFilter.show) && `${c.name} ${c.contact ?? ''}`.toLowerCase().includes(q))
-      box.replaceChildren(el('p', {}, `${count(rows.length)} of ${count(all.length)} companies`), table(['Company', '#Awards', 'Email', 'Where it came from', ''], rows.slice(0, 300).map(row), 'No companies match.'),
+      box.replaceChildren(el('p', {}, `${count(rows.length)} of ${count(all.length)} companies`), table(['Company', '#Awards', 'Email and phone', 'Website and address', 'Where it came from', ''], rows.slice(0, 300).map(row), 'No companies match.'),
         rows.length > 300 ? el('p', { className: 'soft' }, 'Showing the first 300. Search to narrow the list.') : '')
     }
     const row = c => {
       const on = c.status === 'active'
-      const email = el('input', { type: 'email', value: c.email ?? '', disabled: !on, aria: { label: `Email for ${c.name}` } })
-      const from = el('input', { value: c.email_source ?? '', disabled: !on, placeholder: 'Web page address', aria: { label: `Email source for ${c.name}` } })
+      const box = (type, key, placeholder) => el('input', { type, value: c[key] ?? '', disabled: !on, placeholder, aria: { label: `${placeholder} for ${c.name}` } })
+      const inputs = { email: box('email', 'email', 'Email'), phone: box('tel', 'phone', 'Phone'), website: box('text', 'website', 'Website'), address: box('text', 'address', 'Address'), email_source: box('text', 'email_source', 'Source page') }
+      const values = () => Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value]))
+      // Fills only the empty boxes, and nothing is stored until Save.
+      inputs.website.onchange = () => {
+        if (!inputs.website.value.trim() || (inputs.email.value && inputs.phone.value)) return
+        say('Reading the website.')
+        api('contacts', { website: inputs.website.value }).then(f => {
+          const got = ['email', 'phone'].filter(k => f[k] && !inputs[k].value)
+          for (const k of got) inputs[k].value = f[k]
+          if (got.length && !inputs.email_source.value) inputs.email_source.value = f.source
+          say(got.length ? `Found the ${got.join(' and ')} of ${c.name}. Check and select Save.` : 'No other contact details found on that website.')
+        }).catch(e => say(`The website could not be read: ${e.message}`, true))
+      }
+      const pair = (...kids) => td(el('div', { style: { display: 'grid', gap: '6px' } }, kids))
+      const find = (text, url, words) => el('a', { href: url + encodeURIComponent(`${c.name}${words}`), target: '_blank', rel: 'noreferrer', aria: { label: `Look up ${c.name} on ${text}` } }, text)
       const block = (status, label) => el('button', { onclick: () => confirm(`Mark ${c.name} as "${label}"? It can never be emailed again. This cannot be undone.`) &&
         act(() => api('block', { id: c.id, status }), 'Company blocked.') }, label)
       return el('tr', {}, td(el('div', {}, two(c.name, c.contact !== c.name && c.contact),
-        el('a', { href: `https://www.google.com/search?q=${encodeURIComponent(`${c.name} contact email`)}`, target: '_blank', rel: 'noreferrer' }, 'Search the web'))),
-        td(el('button', { className: 'link', onclick: () => openAwards({ q: c.name }), aria: { label: `Show ${c.awards_won} awards of ${c.name}` } }, String(c.awards_won)), 'num'), td(email), td(from),
-        td(on ? el('div', { className: 'bar', style: { margin: 0 } }, el('button', { className: 'main', onclick: () => act(() => api('company', { id: c.id, email: email.value, email_source: from.value }), 'Saved.') }, 'Save'),
+        el('div', {}, 'Look up on ', find('Google', 'https://www.google.com/search?q=', ' Karnataka contact phone email'), ', ', find('Google Maps', 'https://www.google.com/maps/search/?api=1&query=', ' Karnataka'), ' or ', find('IndiaMART', 'https://dir.indiamart.com/search.mp?ss=', '')))),
+        td(el('button', { className: 'link', onclick: () => openAwards({ q: c.name }), aria: { label: `Show ${c.awards_won} awards of ${c.name}` } }, String(c.awards_won)), 'num'), pair(inputs.email, inputs.phone), pair(inputs.website, inputs.address), td(inputs.email_source),
+        td(on ? el('div', { className: 'bar', style: { margin: 0 } }, el('button', { className: 'main', onclick: () => act(() => api('company', { id: c.id, ...values() }), 'Saved.') }, 'Save'),
           block('opted_out', 'Opted out'), block('bounced', 'Bounced')) : words(c.status)))
     }
     fill()
     return [el('div', { className: 'bar' }, el('label', {}, 'Search', el('input', { type: 'search', value: companyFilter.q, oninput: e => { companyFilter.q = e.target.value; fill() } })),
       el('label', {}, 'Show', el('select', { onchange: e => { companyFilter.show = e.target.value; fill() } }, Object.entries(kinds).map(([value, text]) => el('option', { value, selected: value === companyFilter.show }, text))))),
-      el('p', { className: 'soft' }, 'The portal does not publish email addresses. Find one the company published itself, and record where. Leave it blank if unsure.'), box]
+      el('p', { className: 'soft' }, 'KPPP does not publish contact details. Find the company\'s own website with the links, paste its address under Website, and the app looks there for an email and phone number. Check that it is the same company.'), box]
   },
   async Reports() {
     const heading = () => [F.products && 'My products', F.entity || 'All departments', F.category, F.from || F.to ? `${F.from ? date(F.from) : 'start'} to ${date(F.to || iso())}` : 'all dates', F.q && `matching "${F.q}"`].filter(Boolean).join(', ')
@@ -325,7 +340,7 @@ const views = {
     const s = await api('settings')
     const fields = { campaign: 'Campaign name (each company gets one email per campaign)', customer_company: 'Your company', offer: 'What you offer: "helps suppliers with …"',
       sender_name: 'Sender name', sender_phone: 'Sender phone', sender_address: 'Sender postal address' }
-    return [el('form', { className: 'grid panel', onsubmit: ev => { ev.preventDefault(); act(() => api('settings', Object.fromEntries(new FormData(ev.target))), 'Products saved. Select "Get latest awards" or "Collect from KPPP" to look for them.') } },
+    return [el('form', { className: 'grid panel', onsubmit: ev => { ev.preventDefault(); act(() => api('settings', Object.fromEntries(new FormData(ev.target))), 'Products saved. Select "Collect from KPPP" to look for them.') } },
       el('h2', {}, 'Your products'), el('p', { className: 'soft' }, 'KPPP is searched for each of these words in the tender name, and emails go only to their winners. Leave it empty for everything.'),
       el('label', {}, 'Words to look for, separated by commas', el('input', { name: 'products', value: s.products ?? '' })), el('div', {}, el('button', { className: 'main' }, 'Save products'))),
     el('form', { className: 'grid panel', onsubmit: ev => { ev.preventDefault(); act(() => api('settings', Object.fromEntries(new FormData(ev.target))), 'Settings saved.') } },
@@ -353,7 +368,6 @@ for (const name of Object.keys(views)) $('nav').append(el('button', { onclick: (
 
 $('#run').onclick = () => online ? $('#collectHelp').hidden = !$('#collectHelp').hidden : act(() => api('run', {}), '').then(poll)
 $('#stop').onclick = () => act(() => api('stop', {}), '')
-$('#import').onclick = () => act(() => api('import', {}), 'Getting the latest awards. This can take a minute.').then(poll)
 $('#logout').onclick = () => api('logout', {}).then(poll).catch(e => say(e.message, true))
 // The link from deploy.sh ends in #setup=CODE. It turns the login form into one for choosing the password.
 let setupCode = null
@@ -386,7 +400,7 @@ function signedIn(yes) {
   $('nav').hidden = !yes; $('#actions').hidden = !yes; $('#login').hidden = yes
   if (yes) go(current); else { $('#view').replaceChildren(); $('#captcha').hidden = $('#collectHelp').hidden = true; $('#password').focus() }
 }
-let online = false, last, importing = false, idle = false, lastTouch = Date.now()
+let online = false, last, idle = false, lastTouch = Date.now()
 for (const type of ['pointermove', 'pointerdown', 'keydown']) addEventListener(type, () => { lastTouch = Date.now() })
 // A forgotten tab must not keep the server awake, because its free hours are limited.
 const unattended = () => idle && (document.hidden || Date.now() - lastTouch > 600000)
@@ -397,19 +411,15 @@ async function poll() {
     signedIn(true)
     $('#logout').hidden = !s.login
     online = s.login
-    idle = s.status === 'idle' && !s.importing
-    $('#status').textContent = [s.saveError, s.importing ? 'Getting the latest awards' : s.message === 'Ready to run.' ? '' : s.message].filter(Boolean).join(' ')
-    $('#run').hidden = s.status !== 'idle'; $('#stop').hidden = s.status === 'idle'; $('#import').disabled = s.importing
+    idle = s.status === 'idle'
+    $('#status').textContent = [s.saveError, s.message === 'Ready to run.' ? '' : s.message].filter(Boolean).join(' ')
+    $('#run').hidden = s.status !== 'idle'; $('#stop').hidden = s.status === 'idle'
     const waiting = s.status === 'captcha'
     if (waiting) $('#captchaWhy').textContent = s.message
     if (waiting) $('#shot').src = `/api/captcha.png?${Date.now()}`
     if (waiting && $('#captcha').hidden) { $('#captcha').hidden = false; $('#captchaText').focus() }
     if (!waiting) $('#captcha').hidden = true
-    const imported = importing && !s.importing
-    importing = s.importing
-    if (imported) await show()
-    else if (last && last !== s.message && ['Dashboard', 'Awards', 'History'].includes(current) && !$('#view').contains(document.activeElement)) await show()
-    if (imported) say(s.importMessage)
+    if (last && last !== s.message && ['Dashboard', 'Awards', 'History'].includes(current) && !$('#view').contains(document.activeElement)) await show()
     last = s.message
   } catch (e) {
     if (e instanceof LoggedOut) { $('#status').textContent = ''; setLoginForm(e.setup); signedIn(false); if ($('nav').hidden) $('#login').hidden = false }

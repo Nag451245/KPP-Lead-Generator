@@ -2,7 +2,8 @@ import test from 'node:test'
 import http from 'node:http'
 import assert from 'node:assert/strict'
 import { createApp } from '../app.js'
-import { NO_BID, isProduct, listAwards, money, openDb, parseDate, saveAward, splitBidder } from '../db.js'
+import { findContacts, readContacts } from '../contacts.js'
+import { NO_BID, isProduct, keepProducts, listAwards, listCompanies, money, openDb, parseDate, saveAward, splitBidder } from '../db.js'
 import { approveAndSend, createDrafts } from '../emails.js'
 import { workbook } from '../excel.js'
 import { saveRow } from '../open-data.js'
@@ -52,6 +53,32 @@ test('open data: every winner once, then replaced by full portal details', () =>
   assert.equal(listAwards(db, { from: '2026-12-05' }).length, 0)
   assert.equal(listAwards(db, { entity: 'BMTC' }).length, 0)
   assert.equal(saveRow(db, row), 0)
+})
+
+test('one clean-up keeps only the products, and companies someone worked on', () => {
+  const db = openDb(':memory:'), old = { ...award, tender_name: 'Road', item_code: 'Whole tender', bid_number: NO_BID }
+  const save = (tender_number, name, more) => saveAward(db, { ...award, ...more, tender_number, bidder_raw: name })
+  save('T1', 'LAPTOP CO', { item_name: 'LAPTOPS' }); save('T1', 'TABLE CO', { item_code: 'I2', item_name: 'Table' })
+  save('T2', 'ANNEXURE CO', { item_name: 'As per annexure' })
+  for (const name of ['ROADCO', 'CALLED CO', 'BLOCKED CO', 'MAILED CO']) save(name, name, old)
+  save('T3', 'BLR LAPTOP CO', { ...old, tender_name: 'Supply of laptops' })
+  db.exec(`UPDATE companies SET phone = '080 1234567' WHERE name = 'CALLED CO'; UPDATE companies SET status = 'opted_out' WHERE name = 'BLOCKED CO';
+    INSERT INTO emails (company_id, campaign, to_email, subject, body) SELECT id, 'c', 'm@example.com', 's', 'b' FROM companies WHERE name = 'MAILED CO'`)
+  keepProducts(db)
+  assert.deepEqual(listAwards(db).map(a => a.company).sort(), ['ANNEXURE CO', 'BLR LAPTOP CO', 'LAPTOP CO'])
+  assert.deepEqual(listCompanies(db).map(c => c.name).sort(), ['ANNEXURE CO', 'BLOCKED CO', 'BLR LAPTOP CO', 'CALLED CO', 'LAPTOP CO', 'MAILED CO'])
+  db.prepare("INSERT INTO settings VALUES ('products', 'scanner')").run()
+  keepProducts(db)
+  assert.equal(listAwards(db).length, 3)
+})
+
+test('contacts are read from a company website, and never from inside the server', async () => {
+  const pages = { 'https://a.in/': '<a href="/contact-us">Contact</a> logo@2x.png <script>"x@y.com"</script> 2026-12-22', 'https://a.in/contact-us': 'Call 080 23456789 or <a href="mailto:info@a.in?subject=x">write</a>' }
+  const get = async url => ({ url, html: pages[url.href] })
+  assert.deepEqual(await findContacts('a.in', get), { email: 'info@a.in', phone: '080 23456789', source: 'https://a.in/contact-us' })
+  assert.deepEqual(readContacts('<a href="tel:+919845012345">x</a> sales&#64;b.co.in'), { email: 'sales@b.co.in', phone: '+919845012345' })
+  assert.deepEqual(readContacts('GST 29ABCDE1234F1Z5, 298800.00, tender 20261234567'), { email: null, phone: null })
+  for (const url of ['http://127.0.0.1:1/', 'http://localhost:1/', 'http://169.254.169.254/', 'http://[::1]/', 'http://2130706433/', 'http://[::ffff:127.0.0.1]/', 'file:///etc/passwd', 'ftp://a.in/']) await assert.rejects(findContacts(url), /not public|not look right|ENOTFOUND/, url)
 })
 
 test('with a password set, everything except the health check needs it', async t => {
@@ -153,6 +180,10 @@ test('server refuses other hosts and non-JSON posts, and protects blocked compan
   assert.equal(await new Promise(r => get(base, { headers: { host: 'evil.example' } }, res => { res.resume(); r(res.statusCode) })), 403)
   assert.equal((await post({ path: 'company', id: 1, email: 'a@example.com' })).status, 400)
   assert.equal((await post({ path: 'company', id: 1, email: 'a@example.com', email_source: 'site' })).status, 200)
+  assert.equal((await post({ path: 'company', id: 1, phone: '080 1234567' })).status, 400)
+  assert.equal((await post({ path: 'company', id: 1, phone: 'call me', email_source: 'site' })).status, 400)
+  assert.equal((await post({ path: 'company', id: 1, phone: '+91 80 1234567', address: 'Hubballi', email_source: 'site' })).status, 200)
+  assert.deepEqual([listCompanies(db)[0].email, listCompanies(db)[0].phone, listCompanies(db)[0].address], [null, '+91 80 1234567', 'Hubballi'])
   assert.equal((await post({ path: 'block', id: 1, status: 'opted_out' })).status, 200)
   assert.equal((await post({ path: 'company', id: 1, email: 'c@example.com', email_source: 'site' })).status, 400)
 })

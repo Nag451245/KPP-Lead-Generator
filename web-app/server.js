@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import { createApp } from './app.js'
 import { createCollector } from './collector.js'
 import { cloudIdentity, connect, parseKey } from './firestore.js'
-import { openDb } from './db.js'
+import { keepProducts, openDb } from './db.js'
 import { smtpFromEnv } from './emails.js'
 import { importDue, importOpenData } from './open-data.js'
 
@@ -25,21 +25,18 @@ if (FIREBASE_KEY || FIRESTORE_PROJECT) {
   mkdirSync(dataDir, { recursive: true })
   db = openDb(`${dataDir}/leads.db`)
 }
+keepProducts(db)
 const config = JSON.parse(readFileSync(here('./portals/kppp.json'), 'utf8'))
 if (process.env.PORTAL_URL) config.url = process.env.PORTAL_URL
 const port = Number(process.env.PORT || 3000)
 const { APP_PASSWORD: password, SETUP_CODE: setupCode } = open ? {} : process.env
 const collector = createCollector(db, config)
-const importAwards = () => {
-  // Both at once would not fit in the free plan's memory.
-  if (collector.state.status !== 'idle') throw new Error('Wait until the KPPP collection has finished')
-  return importOpenData(db)
-}
 
 // Other computers can reach the app only with a password, or a setup code for choosing one on the page.
-createApp({ db, collector, mailer: smtpFromEnv(), password, setupCode, open, importAwards, persist, saveError: () => saveError })
+createApp({ db, collector, mailer: smtpFromEnv(), password, setupCode, open, persist, saveError: () => saveError })
   .listen(port, open || password || setupCode ? '0.0.0.0' : '127.0.0.1', () => console.log(`Tender award leads: http://localhost:${port}`))
 
 // Once a day, and again within the hour after a failure. The demo (PORTAL_URL) stays offline.
-const daily = () => { if (importDue(db)) importAwards().catch(e => console.error('Open data:', e.message)) }
+// Not while the server reads KPPP: both at once would not fit in the free plan's memory.
+const daily = () => { if (collector.state.status === 'idle' && importDue(db)) importOpenData(db).catch(e => console.error('Open data:', e.message)) }
 if (!process.env.PORTAL_URL) { daily(); setInterval(daily, 3600000) }

@@ -1,10 +1,10 @@
 import http from 'node:http'
+import { findContacts } from './contacts.js'
 import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { getSettings, listAwards, listCompanies, listEmails, listRuns, now, productPattern, productWords, saveTender, siftTenders } from './db.js'
 import { REQUIRED, approveAndSend, createDrafts, isEmail } from './emails.js'
 import { workbook } from './excel.js'
-import { importState } from './open-data.js'
 
 const PAGE = new URL('./public/index.html', import.meta.url)
 const KPPP = JSON.parse(readFileSync(new URL('./portals/kppp.json', import.meta.url), 'utf8'))
@@ -36,7 +36,7 @@ async function readJson(req) {
   return JSON.parse(body || '{}')
 }
 
-export function createApp({ db, collector, mailer, password, setupCode, open = false, portal, importAwards, persist = async () => {}, saveError = () => null }) {
+export function createApp({ db, collector, mailer, password, setupCode, open = false, portal, persist = async () => {}, saveError = () => null }) {
   const kppp = { ...KPPP, ...portal }
   // Wrong passwords are answered one at a time, half a second apart, which makes guessing hopeless.
   let guesses = Promise.resolve()
@@ -58,7 +58,7 @@ export function createApp({ db, collector, mailer, password, setupCode, open = f
   }
 
   const get = {
-    '/api/state': () => ({ ...collector.state, canSend: !!mailer, saveError: saveError(), login: locked, ...importState }),
+    '/api/state': () => ({ ...collector.state, canSend: !!mailer, saveError: saveError(), login: locked }),
     '/api/awards': url => {
       const limit = Number(url.searchParams.get('limit') ?? SCREEN_LIMIT)
       if (!Number.isInteger(limit) || limit < 1) throw new Error('limit must be a whole number above 0')
@@ -74,19 +74,20 @@ export function createApp({ db, collector, mailer, password, setupCode, open = f
 
   const post = {
     '/api/run': () => { collector.start() },
-    // Runs in the background, because Netlify gives up on a request after 26 seconds. /api/state tells when it is done.
-    '/api/import': () => { importAwards().catch(() => {}) },
     '/api/stop': () => collector.stop(),
+    '/api/contacts': b => findContacts(String(b.website ?? '').trim()),
     '/api/captcha': b => collector.answer(b.text),
     '/api/company': b => {
       const c = activeCompany(b.id)
-      const email = (b.email ?? '').trim(), source = (b.email_source ?? '').trim()
+      const [email, source, phone, website, address] = ['email', 'email_source', 'phone', 'website', 'address'].map(k => String(b[k] ?? '').trim() || null)
+      const any = email || phone || website || address
       if (email && !isEmail(email)) throw new Error('That email address does not look right')
-      if (email && !source) throw new Error('Enter where the email address came from')
-      db.prepare('UPDATE companies SET email = ?, email_source = ?, verified_on = ? WHERE id = ?')
-        .run(email || null, email ? source : null, email ? now().slice(0, 10) : null, c.id)
+      if (phone && !/^[+\d][\d\s()/,+-]{6,60}$/.test(phone)) throw new Error('That phone number does not look right')
+      if (any && !source) throw new Error('Enter where the contact details came from')
+      db.prepare('UPDATE companies SET email = ?, phone = ?, website = ?, address = ?, email_source = ?, verified_on = ? WHERE id = ?')
+        .run(email, phone, website, address, any ? source : null, any ? now().slice(0, 10) : null, c.id)
       // A draft must never go to an address that was since corrected or removed.
-      db.prepare("DELETE FROM emails WHERE company_id = ? AND status IN ('draft','failed') AND to_email IS NOT ?").run(c.id, email || null)
+      db.prepare("DELETE FROM emails WHERE company_id = ? AND status IN ('draft','failed') AND to_email IS NOT ?").run(c.id, email)
     },
     '/api/block': b => {
       if (!['opted_out', 'bounced'].includes(b.status)) throw new Error('Unknown status')

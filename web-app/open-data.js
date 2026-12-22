@@ -2,7 +2,7 @@
 // It needs no captcha or session, but covers Bengaluru government bodies only and has no bid amounts.
 import { zstdDecompressSync } from 'node:zlib'
 import { parquetMetadata, parquetReadObjects } from 'hyparquet'
-import { NO_BID, getSettings, isProduct, now, saveAward } from './db.js'
+import { NO_BID, getSettings, isProduct, now, productWords, saveAward } from './db.js'
 
 export const DATASET = 'https://tender-sir.data.vonter.in/tenders/tenders.parquet'
 const LOG = 'Open data'
@@ -17,19 +17,14 @@ async function download(url) {
   return res.arrayBuffer()
 }
 
-// Awards for the chosen products are rare here, so two years of them are kept instead of 90 days.
-const PRODUCT_DAYS = 730
-
-async function* awardedRows(file, days, products) {
-  const oldest = Date.now() - days * 86400000, oldestProduct = Date.now() - PRODUCT_DAYS * 86400000
+async function* awardedRows(file, products) {
+  // Awards for the chosen products are rare here, so two years of them are kept. Without a product list everything counts, so less.
+  const oldest = Date.now() - (productWords(products).length ? 730 : 90) * 86400000
   const total = Number(parquetMetadata(file).num_rows)
   // Small chunks keep memory low enough for a 512 MB server.
   for (let rowStart = 0; rowStart < total; rowStart += CHUNK)
     for (const r of await parquetReadObjects({ file, columns: COLUMNS, compressors, rowStart, rowEnd: Math.min(rowStart + CHUNK, total) }))
-    {
-      const awarded = Date.parse(r.awardedDate)
-      if (r.source === 'kppp' && (awarded >= oldest || (awarded >= oldestProduct && isProduct(r.title, products)))) yield r
-    }
+      if (r.source === 'kppp' && Date.parse(r.awardedDate) >= oldest && isProduct(r.title, products)) yield r
 }
 
 export function saveRow(db, r) {
@@ -45,29 +40,23 @@ export function saveRow(db, r) {
   })).length
 }
 
-export const importState = { importing: false, importMessage: '' }
-export async function importOpenData(db, { url = DATASET, days = 90 } = {}) {
-  if (importState.importing) throw new Error('The latest awards are already being fetched')
-  importState.importing = true
+export async function importOpenData(db, url = DATASET) {
   const { lastInsertRowid: id } = db.prepare("INSERT INTO runs (started, portal, category, status) VALUES (?, 'KPPP', ?, 'running')").run(now(), LOG)
   const c = { found: 0, added: 0, skipped: 0, failed: 0 }
   const save = (status, notes = '') => db.prepare('UPDATE runs SET found=?, added=?, skipped=?, failed=?, status=?, notes=? WHERE id=?')
     .run(c.found, c.added, c.skipped, c.failed, status, notes, id)
   try {
     const notes = []
-    for await (const r of awardedRows(await download(url), days, getSettings(db).products)) {
+    for await (const r of awardedRows(await download(url), getSettings(db).products)) {
       c.found++
       try { const n = saveRow(db, r); c.added += n; if (!n) c.skipped++ } catch (e) { c.failed++; notes.push(`${r.tenderNumber}: ${e.message}`) }
     }
     if (!c.found) notes.push('Found zero awards. The dataset may have changed or stopped updating.')
     save('finished', notes.join('\n'))
-    importState.importMessage = `${c.added} new award(s). ${c.found} recently awarded tenders checked.`
-    return c
   } catch (e) {
     save('failed', e.message)
-    importState.importMessage = `The latest awards could not be fetched: ${e.message}`
     throw e
-  } finally { importState.importing = false }
+  }
 }
 
 const since = hours => new Date(Date.now() - hours * 3600000).toISOString()
