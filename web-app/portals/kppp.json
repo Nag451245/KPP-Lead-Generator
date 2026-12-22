@@ -1,0 +1,49 @@
+{
+  "id": "KPPP",
+  "url": "https://kppp.karnataka.gov.in/",
+  "categories": ["Goods", "Works", "Services"],
+  "status": "Awarded",
+  "windowDays": 90,
+  "pauseMs": 2000,
+  "captchaMinutes": 10,
+  "selectors": {
+    "liveTenders": "a:has-text('Live Tenders'), button:has-text('Live Tenders')",
+    "captchaInput": "input[placeholder*='captcha' i], input[name*='captcha' i], input[id*='captcha' i], input[formcontrolname*='captcha' i]",
+    "captchaSubmit": "button:has-text('Check')",
+    "statusField": "select[name*='status' i], select[formcontrolname*='status' i], mat-select[formcontrolname*='status' i]",
+    "categoryField": "select[name*='category' i], select[formcontrolname*='category' i], mat-select[formcontrolname*='category' i]",
+    "dropdownOption": "mat-option, [role='option']",
+    "search": "button:has-text('Search')",
+    "resultsTable": "table:has(th:has-text('Tender Number'))",
+    "noResults": "text=/no (records|tenders|data|results)/i",
+    "nextPage": "button[aria-label*='next page' i], a[aria-label*='next' i]",
+    "rowMenu": "button:has-text('more_vert'), button[aria-haspopup='menu'], button[aria-label*='action' i]",
+    "viewBidders": "text=/View Selected Bidders/i",
+    "groupPanel": "mat-expansion-panel, .accordion-item",
+    "groupHeader": "mat-expansion-panel-header, .accordion-button",
+    "bidderLink": "td a, td button",
+    "popup": "mat-dialog-container, [role='dialog'], .modal.show",
+    "popupClose": "button:has-text('Close'), button[aria-label*='close' i]",
+    "back": "button:has-text('Back'), a:has-text('Back')"
+  },
+  "resultColumns": {
+    "tender_number": ["Tender Number", "Tender No"],
+    "tender_name": ["Tender Name", "Tender Title", "Title"],
+    "entity": ["Procuring Entity", "Department"],
+    "location": ["Location"],
+    "published": ["Published Date", "Published On"],
+    "closing": ["Closing Date", "Bid Submission Closing Date"]
+  },
+  "itemColumns": {
+    "item_code": ["Item Code"],
+    "item_name": ["Item Name", "Item Description"],
+    "quantity": ["Quantity", "Qty"]
+  },
+  "popupLabels": {
+    "bidder_raw": ["Bidder Name", "Name"],
+    "company": ["Company Name", "Company"],
+    "bid_number": ["Bid Number", "Bid No"],
+    "bid_amount": ["Bid Amount"],
+    "negotiated_amount": ["Negotiated Amount"]
+  }
+}

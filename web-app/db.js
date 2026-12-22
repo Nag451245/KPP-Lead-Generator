@@ -1,0 +1,106 @@
+import { DatabaseSync } from 'node:sqlite'
+
+export function openDb(file) {
+  const db = new DatabaseSync(file)
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA foreign_keys = ON;
+    CREATE TABLE IF NOT EXISTS companies (
+      id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, name TEXT NOT NULL, contact TEXT,
+      email TEXT, email_source TEXT, verified_on TEXT,
+      status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','opted_out','bounced')));
+    CREATE TABLE IF NOT EXISTS awards (
+      id INTEGER PRIMARY KEY, first_seen TEXT NOT NULL, portal TEXT NOT NULL, tender_number TEXT NOT NULL,
+      tender_name TEXT, category TEXT, entity TEXT, location TEXT, published TEXT, closing TEXT,
+      grp TEXT NOT NULL, item_code TEXT NOT NULL, item_name TEXT, quantity TEXT,
+      bidder_raw TEXT NOT NULL, bidder TEXT, company_id INTEGER NOT NULL REFERENCES companies(id),
+      bid_number TEXT NOT NULL, bid_amount TEXT, negotiated_amount TEXT,
+      UNIQUE (portal, tender_number, grp, item_code, bid_number));
+    CREATE TABLE IF NOT EXISTS tenders_done (
+      portal TEXT NOT NULL, tender_number TEXT NOT NULL, done_on TEXT NOT NULL,
+      PRIMARY KEY (portal, tender_number));
+    CREATE TABLE IF NOT EXISTS emails (
+      id INTEGER PRIMARY KEY, company_id INTEGER NOT NULL REFERENCES companies(id), campaign TEXT NOT NULL,
+      tender_number TEXT, to_email TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'draft', approved_by TEXT, sent_on TEXT, result TEXT,
+      UNIQUE (company_id, campaign));
+    CREATE TABLE IF NOT EXISTS runs (
+      id INTEGER PRIMARY KEY, started TEXT NOT NULL, portal TEXT NOT NULL, category TEXT NOT NULL,
+      found INTEGER NOT NULL DEFAULT 0, added INTEGER NOT NULL DEFAULT 0,
+      skipped INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '');
+    CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  `)
+  db.exec(`UPDATE runs SET status = 'interrupted' WHERE status = 'running';
+           UPDATE emails SET status = 'unknown', result = 'App closed while sending. Check the sent folder.' WHERE status = 'sending'`)
+  return db
+}
+
+export const now = () => new Date().toISOString()
+const tidy = s => (s ?? '').replace(/\s+/g, ' ').trim()
+
+// "SURESHA RAMEGOWDA( SURAM ENGINEERS )" -> person and company
+export function splitBidder(raw, company) {
+  const text = tidy(raw)
+  const m = text.match(/^([^(]+)\((.+)\)$/)
+  if (tidy(company)) return { person: tidy(m ? m[1] : text), company: tidy(company) }
+  return m ? { person: tidy(m[1]), company: tidy(m[2]) } : { person: text, company: text }
+}
+
+// "₹2,98,800.00" -> 298800
+export function money(text) {
+  const n = (text ?? '').replace(/^\D+/, '').replace(/[,\s]/g, '')
+  return /^\d+(\.\d+)?/.test(n) ? parseFloat(n) : null
+}
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+// Indian order: day, month, year. Returns null when unreadable.
+export function parseDate(text) {
+  const m = (text ?? '').match(/(\d{1,2})[-/. ](\d{1,2}|[a-z]{3,9})[-/., ]+(\d{4})/i)
+  if (!m) return null
+  const month = /^\d/.test(m[2]) ? m[2] - 1 : MONTHS.indexOf(m[2].slice(0, 3).toLowerCase())
+  return month >= 0 && month < 12 ? new Date(+m[3], month, +m[1]) : null
+}
+
+// Returns true when the award is new. Throws when a key field is missing.
+export function saveAward(db, a) {
+  for (const f of ['portal', 'tender_number', 'bidder_raw', 'bid_number'])
+    if (!tidy(a[f])) throw new Error(`Award has no ${f.replace('_', ' ')}`)
+  if (!tidy(a.item_code) && !tidy(a.item_name)) throw new Error('Award has no item code or name')
+  const { person, company } = splitBidder(a.bidder_raw, a.company)
+  const key = company.toUpperCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim() || company
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    db.prepare('INSERT INTO companies (key, name, contact) VALUES (?, ?, ?) ON CONFLICT (key) DO NOTHING').run(key, company, person)
+    const { id } = db.prepare('SELECT id FROM companies WHERE key = ?').get(key)
+    const { changes } = db.prepare(`INSERT INTO awards (first_seen, portal, tender_number, tender_name, category, entity, location,
+        published, closing, grp, item_code, item_name, quantity, bidder_raw, bidder, company_id, bid_number, bid_amount, negotiated_amount)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT (portal, tender_number, grp, item_code, bid_number) DO NOTHING`)
+      .run(now(), a.portal, tidy(a.tender_number), tidy(a.tender_name), a.category ?? '', tidy(a.entity), tidy(a.location),
+        tidy(a.published), tidy(a.closing), tidy(a.grp), tidy(a.item_code) || tidy(a.item_name), tidy(a.item_name), tidy(a.quantity),
+        a.bidder_raw, person, id, tidy(a.bid_number), tidy(a.bid_amount), tidy(a.negotiated_amount))
+    db.exec('COMMIT')
+    return changes === 1
+  } catch (e) {
+    db.exec('ROLLBACK')
+    throw e
+  }
+}
+
+export const listAwards = (db, q = '', limit = -1) => db.prepare(`
+  SELECT a.*, c.name AS company FROM awards a JOIN companies c ON c.id = a.company_id
+  WHERE instr(lower(a.tender_number || ' ' || a.tender_name || ' ' || a.entity || ' ' || a.location || ' ' || c.name || ' ' || a.bidder || ' ' || a.item_name), lower(?)) > 0
+  ORDER BY a.id DESC LIMIT ?`).all(q, limit)
+
+export const listCompanies = db => db.prepare(`
+  SELECT c.*, (SELECT count(*) FROM awards a WHERE a.company_id = c.id) AS awards_won
+  FROM companies c ORDER BY c.email IS NOT NULL, c.id DESC`).all()
+
+export const listEmails = db => db.prepare(`
+  SELECT e.*, c.name AS company, c.status AS company_status FROM emails e JOIN companies c ON c.id = e.company_id ORDER BY e.id DESC`).all()
+
+export const listRuns = db => db.prepare('SELECT * FROM runs ORDER BY id DESC').all()
+
+export const getSettings = db =>
+  Object.fromEntries(db.prepare('SELECT key, value FROM settings').all().map(r => [r.key, r.value]))

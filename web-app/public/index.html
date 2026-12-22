@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tender award leads</title>
+<style>
+  :root { color-scheme: light dark; --bg: light-dark(#f4f6f5, #141a18); --card: light-dark(#fff, #1d2522); --ink: light-dark(#17211d, #e8eeeb);
+    --soft: light-dark(#56645e, #a3b2ab); --line: light-dark(#d8dfdb, #35413c); --accent: light-dark(#0b6b4f, #5cc9a1); --on: light-dark(#fff, #0d1b15);
+    --warn: light-dark(#fff3d6, #3d3111); --bad: light-dark(#b3261e, #ff9d94) }
+  * { box-sizing: border-box }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 "Segoe UI", system-ui, sans-serif }
+  header, main { max-width: 1280px; margin: auto; padding: 20px 24px }
+  header { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; padding-bottom: 0 }
+  h1 { font-size: 22px; margin: 0 auto 0 0 }
+  h2 { font-size: 17px; margin: 0 0 4px }
+  p { margin: 0 0 12px } .soft { color: var(--soft) }
+  button, .button { font: inherit; padding: 7px 14px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; text-decoration: none; white-space: nowrap }
+  button.main { background: var(--accent); border-color: var(--accent); color: var(--on); font-weight: 600 }
+  button:disabled { opacity: .5; cursor: default }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px }
+  input, textarea { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 7px 10px; width: 100% }
+  input[type=checkbox] { width: 18px; height: 18px }
+  nav { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--line); margin-bottom: 20px }
+  nav button { border: 0; background: none; border-bottom: 3px solid transparent; border-radius: 0; color: var(--soft) }
+  nav button[aria-current] { color: var(--ink); border-color: var(--accent); font-weight: 600 }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 14px }
+  .bar label { flex: 0 1 300px }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 18px; margin-bottom: 20px }
+  #captcha { background: var(--warn) } #captcha img { max-width: 100%; border: 1px solid var(--line); display: block; margin-bottom: 12px }
+  .scroll { overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: 8px }
+  table { border-collapse: collapse; width: 100% }
+  th, td { text-align: left; padding: 9px 12px; vertical-align: top; border-bottom: 1px solid var(--line) }
+  th { font-size: 13px; color: var(--soft); white-space: nowrap } tr:last-child td { border-bottom: 0 }
+  .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap }
+  .empty { padding: 32px; text-align: center; color: var(--soft) }
+  #note { min-height: 24px } #note.bad { color: var(--bad) }
+  pre { white-space: pre-wrap; font: inherit; margin: 8px 0 0; max-width: 70ch }
+  form.grid { display: grid; gap: 14px; max-width: 560px }
+  [hidden] { display: none !important }
+</style>
+
+<header>
+  <h1>Tender award leads</h1>
+  <span id="status" role="status" class="soft"></span>
+  <button id="stop" hidden>Stop</button>
+  <button id="run" class="main">Collect awards</button>
+  <a class="button" href="/awards.xlsx">Download Excel</a>
+</header>
+<main>
+  <section id="captcha" class="card" hidden>
+    <h2>Type the captcha</h2>
+    <p>This is the portal's page right now. Collection continues once the portal accepts your answer.</p>
+    <img id="shot" alt="Live picture of the portal page showing the captcha">
+    <form class="bar" id="captchaForm">
+      <label>Captcha text <input id="captchaText" autocomplete="off" required></label>
+      <button class="main">Submit captcha</button>
+    </form>
+  </section>
+  <nav aria-label="Sections"></nav>
+  <p id="note" role="alert"></p>
+  <div id="view"></div>
+</main>
+
+<script type="module">
+const $ = s => document.querySelector(s)
+// Builds elements with text only, so nothing from the portal can run as HTML.
+function el(tag, props = {}, ...kids) {
+  const { aria, ...rest } = props
+  const e = Object.assign(document.createElement(tag), rest)
+  for (const k in aria) e.setAttribute(`aria-${k}`, aria[k])
+  e.append(...kids.filter(k => k != null))
+  return e
+}
+async function api(path, body) {
+  const r = await fetch(`/api/${path}`, body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  const data = await r.json()
+  if (!r.ok) throw new Error(data.error)
+  return data
+}
+function say(text = '', bad = false) { $('#note').textContent = text; $('#note').className = bad ? 'bad' : '' }
+// Runs an action, shows its result or error, then refreshes the current section.
+async function act(work, done) {
+  try { const r = await work(); await show(); say(typeof done === 'function' ? done(r) : done) } catch (e) { say(e.message, true) }
+}
+const date = s => (s ? new Date(s).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '')
+const words = s => s.replaceAll('_', ' ').replace(/^./, c => c.toUpperCase())
+const td = (content, className = '') => el('td', { className }, content ?? '')
+function table(heads, rows, empty) {
+  if (!rows.length) return el('div', { className: 'scroll empty' }, empty)
+  return el('div', { className: 'scroll' }, el('table', {},
+    el('thead', {}, el('tr', {}, ...heads.map(h => el('th', { scope: 'col', className: h.startsWith('#') ? 'num' : '' }, h.replace('#', ''))))),
+    el('tbody', {}, ...rows)))
+}
+
+let canSend = false
+const views = {
+  async Awards() {
+    const box = el('div')
+    const search = el('input', { type: 'search' })
+    const fill = async () => {
+      const q = search.value, rows = await api(`awards?q=${encodeURIComponent(q)}`)
+      if (q !== search.value) return
+      box.replaceChildren(table(['First seen', 'Tender', 'Category', 'Procuring entity', 'Item', 'Winner', 'Bid number', '#Bid amount'],
+        rows.map(a => el('tr', {}, td(date(a.first_seen)), td(el('div', {}, a.tender_name, el('div', { className: 'soft' }, a.tender_number))), td(a.category),
+          td(el('div', {}, a.entity, el('div', { className: 'soft' }, a.location))), td(a.item_name || a.item_code),
+          td(el('div', {}, a.company, el('div', { className: 'soft' }, a.bidder === a.company ? '' : a.bidder))), td(a.bid_number), td(a.bid_amount, 'num'))),
+        q ? 'No awards match your search.' : 'No awards yet. Select "Collect awards" to read the portal.'))
+    }
+    search.oninput = () => fill().catch(e => say(e.message, true))
+    await fill()
+    return [el('div', { className: 'bar' }, el('label', {}, 'Search tender, company or place', search)),
+      el('p', { className: 'soft' }, 'A bid amount may cover the whole bid, so do not add amounts across items.'), box]
+  },
+  async Companies() {
+    const rows = await api('companies')
+    return [el('p', { className: 'soft' }, 'The portal does not publish email addresses. Find one the company published itself, and record where. Leave it blank if unsure.'),
+      table(['Company', '#Awards', 'Email', 'Where it came from', ''], rows.map(c => {
+        const on = c.status === 'active'
+        const email = el('input', { type: 'email', value: c.email ?? '', disabled: !on, aria: { label: `Email for ${c.name}` } })
+        const source = el('input', { value: c.email_source ?? '', disabled: !on, placeholder: 'Web page address', aria: { label: `Email source for ${c.name}` } })
+        const block = (status, label) => el('button', { onclick: () => confirm(`Mark ${c.name} as "${label}"? It can never be emailed again. This cannot be undone.`) &&
+          act(() => api('block', { id: c.id, status }), 'Company blocked.') }, label)
+        return el('tr', {}, td(el('div', {}, c.name, el('div', { className: 'soft' }, c.contact === c.name ? '' : c.contact),
+          el('a', { href: `https://www.google.com/search?q=${encodeURIComponent(`${c.name} contact email`)}`, target: '_blank', rel: 'noreferrer' }, 'Search the web'))),
+          td(c.awards_won, 'num'), td(email), td(source),
+          td(on ? el('div', { className: 'bar' }, el('button', { onclick: () => act(() => api('company', { id: c.id, email: email.value, email_source: source.value }), 'Saved.') }, 'Save'),
+            block('opted_out', 'Opted out'), block('bounced', 'Bounced')) : words(c.status)))
+      }), 'No companies yet. They appear when awards are collected.')]
+  },
+  async Emails() {
+    const rows = await api('emails'), picked = new Set()
+    const by = el('input', { autocomplete: 'name', value: localStorage.approver ?? '' })
+    const approve = el('button', { className: 'main', disabled: true, onclick: () => {
+      localStorage.approver = by.value
+      if (confirm(`Send ${picked.size} email(s) now?`)) act(() => api('approve', { ids: [...picked], approvedBy: by.value }), r => `Sent ${r.sent}, failed ${r.failed}, skipped ${r.skipped}.`)
+    } }, 'Approve and send')
+    return [el('div', { className: 'bar' }, el('button', { onclick: () => act(() => api('drafts', {}), r => `${r.created} new draft(s).`) }, 'Create drafts'),
+        el('label', {}, 'Approved by', by), approve),
+      canSend ? null : el('p', { className: 'soft' }, 'Sending is off until a mail server is set up. You can still create and read drafts.'),
+      table(['', 'Company', 'Email', 'Status', ''], rows.map(e => {
+        const open = ['draft', 'failed'].includes(e.status) && e.company_status === 'active'
+        return el('tr', {}, td(open ? el('input', { type: 'checkbox', aria: { label: `Select email to ${e.company}` }, onchange: ev => {
+            ev.target.checked ? picked.add(e.id) : picked.delete(e.id); approve.disabled = !picked.size || !canSend } }) : ''),
+          td(el('div', {}, e.company, el('div', { className: 'soft' }, e.to_email))),
+          td(el('details', {}, el('summary', {}, e.subject), el('pre', {}, e.body))),
+          td(el('div', {}, words(e.status), el('div', { className: 'soft' }, [date(e.sent_on), e.result].filter(Boolean).join(' · ')))),
+          td(open ? el('button', { onclick: () => act(() => api('reject', { id: e.id }), 'Draft rejected.') }, 'Reject') : ''))
+      }), 'No drafts yet. Add company emails and fill in Settings, then select "Create drafts".')]
+  },
+  async History() {
+    return [table(['Started', 'Portal', 'Category', '#Found', '#New', '#Skipped', '#Failed', 'Status', 'Notes'], (await api('runs')).map(r => el('tr', {},
+      td(new Date(r.started).toLocaleString('en-IN')), td(r.portal), td(r.category), td(r.found, 'num'), td(r.added, 'num'), td(r.skipped, 'num'), td(r.failed, 'num'),
+      td(words(r.status)), td(el('pre', {}, r.notes)))), 'No runs yet.')]
+  },
+  async Settings() {
+    const s = await api('settings')
+    const fields = { campaign: 'Campaign name (each company gets one email per campaign)', customer_company: 'Your company', offer: 'What you offer: "helps suppliers with …"',
+      sender_name: 'Sender name', sender_phone: 'Sender phone', sender_address: 'Sender postal address' }
+    return [el('form', { className: 'grid card', onsubmit: ev => { ev.preventDefault(); act(() => api('settings', Object.fromEntries(new FormData(ev.target))), 'Settings saved.') } },
+      el('h2', {}, 'Email details'), ...Object.entries(fields).map(([name, label]) => el('label', {}, label, el('input', { name, value: s[name] ?? '', required: true }))),
+      el('div', {}, el('button', { className: 'main' }, 'Save settings')))]
+  },
+}
+
+let current = 'Awards'
+async function show() {
+  const name = current, content = await views[name]()
+  if (name === current) $('#view').replaceChildren(...content.filter(Boolean))
+}
+for (const name of Object.keys(views)) $('nav').append(el('button', { onclick: ev => {
+  current = name; say()
+  document.querySelectorAll('nav button').forEach(b => b.removeAttribute('aria-current'))
+  ev.target.setAttribute('aria-current', 'page')
+  show().catch(e => say(e.message, true))
+} }, name))
+
+$('#run').onclick = () => act(() => api('run', {}), '').then(poll)
+$('#stop').onclick = () => act(() => api('stop', {}), '')
+$('#captchaForm').onsubmit = ev => {
+  ev.preventDefault()
+  api('captcha', { text: $('#captchaText').value }).then(() => { $('#captchaText').value = '' }).catch(e => say(e.message, true))
+}
+let last
+async function poll() {
+  try {
+    const s = await api('state')
+    canSend = s.canSend
+    $('#status').textContent = s.message
+    $('#run').hidden = s.status !== 'idle'; $('#stop').hidden = s.status === 'idle'
+    const waiting = s.status === 'captcha'
+    if (waiting) $('#shot').src = `/api/captcha.png?${Date.now()}`
+    if (waiting && $('#captcha').hidden) { $('#captcha').hidden = false; $('#captchaText').focus() }
+    if (!waiting) $('#captcha').hidden = true
+    if (last && last !== s.message && ['Awards', 'History'].includes(current) && !$('#view').contains(document.activeElement)) show().catch(() => {})
+    last = s.message
+  } catch { $('#status').textContent = 'The app is not running. Start it again, then reload this page.' }
+}
+await poll()
+$('nav button').click()
+setInterval(poll, 2000)
+</script>
+</html>

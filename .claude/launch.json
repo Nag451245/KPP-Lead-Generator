@@ -1,0 +1,7 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "web-app", "runtimeExecutable": "node", "runtimeArgs": ["web-app/server.js"], "port": 3000 },
+    { "name": "demo", "runtimeExecutable": "node", "runtimeArgs": ["web-app/test/demo.js"], "port": 3001 }
+  ]
+}
