@@ -9,7 +9,7 @@ A future desktop app belongs in its own folder beside this one.
 |---|---|---|
 | Source | Open dataset [blr-tenders-bids](https://github.com/Vonter/blr-tenders-bids) | The KPPP portal, read in a browser on the server |
 | Captcha | None | A person types it in the web page |
-| Runs | Daily by itself, or with the button | With the button |
+| Runs | Once a day by itself while the app is awake, or with the button | With the button |
 | Covers | Bengaluru government bodies | All of Karnataka |
 | Bid amounts, items, bid numbers | No | Yes |
 
@@ -17,14 +17,29 @@ When KPPP details arrive for a tender that came from the open dataset, they repl
 The dataset is under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/): credit it, and if you publish a database built from it, share that under the same licence.
 It is one volunteer's project and could stop at any time. A run that finds nothing says so under History.
 
-## Put it online with Render
+## Put it online: Firebase and Render, both free
 
-1. In Render, select **New > Blueprint** and choose this repository. Render reads `render.yaml`.
-2. Check the price it shows before you confirm. It uses a paid plan, because free services lose their files on every restart.
+**Firebase (the database)**
+1. Open the project in the Firebase console and create a Firestore database, if there is none.
+2. On its **Rules** tab, use `allow read, write: if false;`. The app does not need the rules opened.
+3. Go to **Project settings > Service accounts > Generate new private key**. A JSON file downloads.
+   It gives full access to the data: never commit it, send it or paste it in a chat.
+
+**Render (the app)**
+1. Select **New > Blueprint** and choose this repository. Render reads `render.yaml`.
+2. When it asks for `FIREBASE_KEY`, paste everything in the JSON file.
 3. After the deploy, open the service's **Environment** page and copy `APP_PASSWORD`.
 4. Open the service's address. Enter any user name and that password.
 
 First check there: select **Collect from KPPP**. If History shows a connection error, the portal does not answer Render's servers.
+
+**Limits of the free plans**
+- Render stops the app after 15 minutes without a visitor, and the next visit takes about a minute. The daily import then runs when someone opens the app.
+- Keep the page open during a KPPP collection, or Render may stop it. Finished tenders are kept.
+- Render's free plan has 512 MB of memory, which may be too little for reading KPPP in a browser.
+- Render's free plan blocks email ports 25, 465 and 587. Use a mail provider that offers port 2525.
+- Firestore allows 50,000 reads and 20,000 writes a day. Each start reads every stored row once.
+- Run one copy at a time. Do not use the same `FIREBASE_KEY` on a PC while Render is running, or deploy during a collection.
 
 ## Run it on a PC
 
@@ -92,4 +107,6 @@ Have a lawyer check the privacy rules before sending to real bidders.
 
 ## Data
 
-Everything is in `leads.db`, in `DATA_DIR` (`/data` on Render, `data/` on a PC). Excel is rebuilt from it on each download, so editing a workbook changes nothing here.
+With `FIREBASE_KEY` set, everything is kept in Firestore and changes are saved within 10 seconds. Without it (on a PC), everything is in `data/leads.db`.
+Do not edit rows in the Firebase console while the app is running: it reads them only at the start.
+Excel is rebuilt on each download, so editing a workbook changes nothing here.

@@ -191,7 +191,7 @@ async function poll() {
   try {
     const s = await api('state')
     canSend = s.canSend
-    $('#status').textContent = s.message
+    $('#status').textContent = s.saveError ?? s.message
     $('#run').hidden = s.status !== 'idle'; $('#stop').hidden = s.status === 'idle'
     const waiting = s.status === 'captcha'
     if (waiting) $('#shot').src = `/api/captcha.png?${Date.now()}`

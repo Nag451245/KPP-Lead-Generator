@@ -31,9 +31,14 @@ export function openDb(file) {
       status TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '');
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `)
+  recover(db)
+  return db
+}
+
+// Marks work that was cut off when the app last closed.
+export function recover(db) {
   db.exec(`UPDATE runs SET status = 'interrupted' WHERE status = 'running';
            UPDATE emails SET status = 'unknown', result = 'App closed while sending. Check the sent folder.' WHERE status = 'sending'`)
-  return db
 }
 
 export const now = () => new Date().toISOString()

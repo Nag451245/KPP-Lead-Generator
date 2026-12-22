@@ -52,7 +52,7 @@ To stop these emails, reply STOP.`)
   return seen.size
 }
 
-export async function approveAndSend(db, mailer, ids, approvedBy) {
+export async function approveAndSend(db, mailer, ids, approvedBy, persist = async () => {}) {
   if (!mailer) throw new Error('Email sending is not set up. See "Email sending" in the README.')
   if (!approvedBy?.trim()) throw new Error('Enter who is approving')
   if (!Array.isArray(ids) || !ids.length || ids.length > MAX_BATCH) throw new Error(`Select 1 to ${MAX_BATCH} emails`)
@@ -65,6 +65,8 @@ export async function approveAndSend(db, mailer, ids, approvedBy) {
     if (!claim.changes) { result.skipped++; continue }
     const finish = (status, text) => db.prepare('UPDATE emails SET status = ?, sent_on = ?, result = ? WHERE id = ?').run(status, now(), text, id)
     try {
+      // The claim must be stored before sending, so a restart cannot send the email again.
+      await persist()
       await mailer.send({ to: e.to_email, subject: e.subject, text: e.body })
       finish('sent', 'Accepted by mail server')
       result.sent++

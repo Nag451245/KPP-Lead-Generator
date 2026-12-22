@@ -23,7 +23,7 @@ async function readJson(req) {
   return JSON.parse(body || '{}')
 }
 
-export function createApp({ db, collector, mailer, password, importAwards }) {
+export function createApp({ db, collector, mailer, password, importAwards, persist = async () => {}, saveError = () => null }) {
   const activeCompany = id => {
     const c = db.prepare('SELECT * FROM companies WHERE id = ?').get(id)
     if (!c) throw new Error('Company not found')
@@ -32,7 +32,7 @@ export function createApp({ db, collector, mailer, password, importAwards }) {
   }
 
   const get = {
-    '/api/state': () => ({ ...collector.state, canSend: !!mailer }),
+    '/api/state': () => ({ ...collector.state, canSend: !!mailer, saveError: saveError() }),
     '/api/awards': url => {
       const limit = Number(url.searchParams.get('limit') ?? SCREEN_LIMIT)
       if (!Number.isInteger(limit) || limit < 1) throw new Error('limit must be a whole number above 0')
@@ -64,7 +64,7 @@ export function createApp({ db, collector, mailer, password, importAwards }) {
       db.prepare('UPDATE companies SET status = ? WHERE id = ?').run(b.status, activeCompany(b.id).id)
     },
     '/api/drafts': () => ({ created: createDrafts(db) }),
-    '/api/approve': b => approveAndSend(db, mailer, b.ids, b.approvedBy),
+    '/api/approve': b => approveAndSend(db, mailer, b.ids, b.approvedBy, persist),
     '/api/reject': b => { db.prepare("UPDATE emails SET status = 'rejected' WHERE id = ? AND status IN ('draft','failed')").run(b.id) },
     '/api/settings': b => {
       for (const k of REQUIRED)
@@ -95,7 +95,9 @@ export function createApp({ db, collector, mailer, password, importAwards }) {
       }
       if (req.method === 'POST' && post[url.pathname]) {
         if (!req.headers['content-type']?.startsWith('application/json')) return json(415, { error: 'Send JSON' })
-        return json(200, await post[url.pathname](await readJson(req)))
+        const result = await post[url.pathname](await readJson(req))
+        await persist()
+        return json(200, result)
       }
       json(404, { error: 'Not found' })
     } catch (e) {

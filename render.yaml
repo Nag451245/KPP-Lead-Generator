@@ -1,19 +1,15 @@
-# Render Blueprint: one paid service (512 MB) with a 1 GB disk that keeps the database.
+# Render Blueprint: one free web service. All data is kept in Firestore, because free services lose their files.
 services:
   - type: web
     name: tender-award-leads
     runtime: docker
-    plan: starter
+    plan: free
     region: singapore
     dockerfilePath: ./web-app/Dockerfile
     dockerContext: ./web-app
     healthCheckPath: /healthz
-    disk:
-      name: data
-      mountPath: /data
-      sizeGB: 1
     envVars:
-      - key: DATA_DIR
-        value: /data
       - key: APP_PASSWORD
         generateValue: true
+      - key: FIREBASE_KEY
+        sync: false # Render asks for it: paste the whole service-account JSON file
