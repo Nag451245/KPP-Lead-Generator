@@ -33,6 +33,9 @@ export function kppp(page, cfg, { settle, checkpoint, note }) {
   // The pop-up and the page below it each have a Close button, so take the first one after the table.
   const closeAfter = t => visible(t.locator("xpath=following::*[self::button or self::a or self::input][normalize-space(.)='Close' or @value='Close']")).first()
 
+  // The page numbers sit under the results: « 1 2 3 4 5 »
+  const pager = text => visible(table('results').locator(`xpath=(.//*[self::a or self::button or self::li[not(.//a or .//button)]] | following::*[self::a or self::button or self::li[not(.//a or .//button)]])[normalize-space(.)='${text}' or normalize-space(.)='page ${text}']`)).first()
+
   async function choose(name, option) {
     const el = field(name)
     if (await el.evaluate(e => e.tagName === 'SELECT')) {
@@ -69,7 +72,8 @@ export function kppp(page, cfg, { settle, checkpoint, note }) {
   const readResults = async () => (await table('results').isVisible()) ? readTable(table('results'), cfg.resultColumns) : []
 
   async function openBidders(row) {
-    const dots = icons(row).last()
+    const dots = icons(row).last(), inRow = visible(row.locator(s.viewBidders))
+    if (await inRow.count()) return click(inRow.first())
     await dots.hover()
     if (!(await loc('viewBidders').count())) await click(dots)
     if (await loc('viewBidders').count()) return click(loc('viewBidders').first())
@@ -113,16 +117,17 @@ export function kppp(page, cfg, { settle, checkpoint, note }) {
     // Yields each page of awarded tenders whose name contains the text.
     async *list(category, name) {
       await search(category, { name })
-      for (let previous = ''; ;) {
+      for (let previous = '', number = 2; ; number++) {
         const tenders = (await readResults()).filter(Boolean)
         if (tenders.some(t => !t.tender_number)) throw new Error('Cannot read tender numbers. The portal page may have changed.')
         const signature = tenders.map(t => t.tender_number).join('|')
         if (!tenders.length || signature === previous) return
         previous = signature
         yield tenders
-        const next = loc('nextPage').last()
+        // The arrow is only for numbers not on screen yet, because it could also mean "last page".
+        const next = await pager(number).count() ? pager(number) : pager('»')
         if (!(await next.count())) {
-          if (tenders.length >= 10) note(`"${name}": no button for the next page was found, so only the first ${tenders.length} tenders were checked.`)
+          if (number === 2 && tenders.length >= 20) note(`"${name}": no page numbers were found, so only the first ${tenders.length} tenders were checked.`)
           return
         }
         if (await next.evaluate(e => !!e.closest('[disabled], [aria-disabled=true], .disabled'))) return
@@ -139,6 +144,9 @@ export function kppp(page, cfg, { settle, checkpoint, note }) {
       await openBidders(ownRows(table('results')).nth(at))
       await checkpoint()
       await table('groups').waitFor({ timeout: cfg.waitMs })
+      // Winners must never be saved under another tender.
+      const shown = clean(await page.locator('body').innerText()), at0 = shown.indexOf(tender.tender_number)
+      if (at0 < 0 || /[\w/-]/.test(shown[at0 + tender.tender_number.length] ?? '')) throw new Error('The portal opened a different tender')
       const groups = await readTable(table('groups'), cfg.groupColumns)
       let count = 0
       for (let g = 0; g < groups.length; g++) {

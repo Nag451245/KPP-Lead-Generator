@@ -3,7 +3,9 @@
   "url": "https://kppp.karnataka.gov.in/#/portal/searchTender/live",
   "categories": ["Goods"],
   "status": "Awarded",
-  "windowDays": 90,
+  "windowDays": 365,
+  "sessions": 3,
+  "extraSessionsFrom": 6,
   "pauseMs": 2000,
   "waitMs": 30000,
   "captchaMinutes": 10,
@@ -17,7 +19,6 @@
     "advancedSearch": "text=/^\\s*Advanced Search/i",
     "search": "xpath=//*[self::button or self::a or self::input][normalize-space(.)='Search' or @value='Search']",
     "noResults": "text=/no (records?|tenders?|data|results?)/i",
-    "nextPage": "[aria-label*='next' i], [title*='next' i], .pagination-next a, :text-matches('^\\\\s*(next\\\\b.*|[›>])\\\\s*$', 'i')",
     "viewBidders": "[title*='View Selected Bidder' i], [aria-label*='View Selected Bidder' i], [alt*='View Selected Bidder' i], [mattooltip*='View Selected Bidder' i], [ngbtooltip*='View Selected Bidder' i], [ng-reflect-message*='View Selected Bidder' i], [data-bs-original-title*='View Selected Bidder' i]",
     "tooltip": ":text-matches('View Selected Bidder', 'i')"
   },

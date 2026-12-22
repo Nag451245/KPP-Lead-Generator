@@ -1,15 +1,17 @@
 // A stand-in for KPPP that follows screenshots of the real site (December 2026): same labels, columns, icons and steps.
-// The HTML behind them is a guess, and so is the paging, which no screenshot shows.
+// The HTML behind them is a guess.
 import http from 'node:http'
 
-const client = ({ closing, old, published, ancient, limit, notice, named }) => {
+const client = ({ closing, old, published, ancient, limit, notice, named, many }) => {
   const app = document.getElementById('app'), $ = s => document.querySelector(s)
   const dept = 'Rural Development and Panchayat Raj Department'
   const T = (n, name, cat, close = closing, pub = published, est = '---') => ({ n, name, cat, close, pub, est })
   const tenders = [T('RDPR/1', 'DESKTOP LAPTOP PRINTER', 'Goods', closing, published, '212672.18'), T('RDPR/1/CALL-2', 'Laptop bags', 'Goods', old), T('BNU/2', 'Supply of Printers', 'Goods'),
     T('BNU/3', 'Printers and monitoring of roads', 'Goods'), T('BNU/BAD', 'Monitoring service', 'Goods'), T('X/OLD', 'Old laptops', 'Goods', ancient, ancient), T('X/OLDER', 'Older laptops', 'Goods', ancient, ancient), T('W/1', 'Road repair', 'Works')]
+  for (let i = 1; i <= many; i++) tenders.push(T(`M/${i}`, 'Many scanners', 'Goods'))
   const bids = { 'RDPR/1': { Default: [['NMT023', 'Table', ['B1']], ['LP-1001', 'LAPTOPS', ['B1', 'B2']]], Second: [['LP-1001', 'LAPTOPS', ['B1']]] },
     'BNU/2': { Default: [['P1', 'Printer', ['B3']]] }, 'BNU/3': { Default: [['P1', 'Printer', ['B4']]] }, 'BNU/BAD': { Default: [] }, 'W/1': { Default: [['R1', 'Road', ['B5']]] } }
+  for (let i = 1; i <= many; i++) bids[`M/${i}`] = { Default: [['S1', 'Scanner', ['B1']]] }
   const S = 'SURESHA RAMEGOWDA( SURAM ENGINEERS AND CONTRACTORS )'
   const who = { B1: [S, '298800.00'], B2: ['ASHA RAO( ASHA TRADERS )', '50000.00'], B3: [S, '10000.00'], B4: ['ROADCO', '7.00'], B5: ['ROADCO', '9.00'] }
   let found = [], p = 0, views = 0, current
@@ -33,8 +35,8 @@ const client = ({ closing, old, published, ancient, limit, notice, named }) => {
       $('#out').innerHTML = '<a>Goods</a><a>Works</a>' + table(['S.No', 'Procuring Entity', 'Location', 'Tender Number', 'Tender Name', 'Type', 'Estimated Value', 'NIT Published Date', 'Last Date &amp; Time<br>for Bid Closure', 'Actions'],
         at.map((t, i) => row([i + 1, dept, 'Yelahanka', t.n, t.name, 'Open', t.est, t.pub + ' 19:08:27', t.close + ' 10:21:05', icon('View Tender', '') + icon('Download', '') +
           `<span hidden>${icon('View Selected Bidders for this Tender', `view('${t.n}')`)}${icon('Corrigendum', '')}</span><a onclick="this.previousSibling.hidden = false">&#8942;</a>`])).join('') || '<tr><td colspan=10>No records found</td></tr>') +
-        `<ul><li class="${(p + 1) * 3 < found.length ? '' : 'disabled'}"><a onclick="p1()">Next</a></li></ul>` },
-    p1() { if ((p + 1) * 3 < found.length) { p++; list() } },
+        `<ul><li class="${p ? '' : 'disabled'}"><a>«</a></li>${Array.from({ length: Math.ceil(found.length / 3) }, (_, i) => i).filter(i => i >> 1 === p >> 1).map(i => `<li><a onclick="turn(${i})">${i + 1}</a></li>`).join('')}<li class="${(p + 1) * 3 < found.length ? '' : 'disabled'}"><a onclick="turn(${p + 1})">»</a></li></ul>` },
+    turn(i) { if (i * 3 < found.length) { p = i; list() } },
     view(n) { if (++views > limit) return notice ? app.innerHTML = '<p>Your session has expired. Please login again.</p>' : home()
       current = Object.entries(bids[n])
       app.innerHTML = menu + `<h3>View Selected Bidders for this Tender</h3><p>Tender Number:</p><b>${n}</b>` + table(['S.No', 'Group Name', 'Group is Mandatory', 'All Items are Mandatory', 'No of Items', 'View Items'],
@@ -49,10 +51,11 @@ const client = ({ closing, old, published, ancient, limit, notice, named }) => {
 
 // limit: how many tenders one session may open. notice: whether the portal says so when it ends the session.
 // named: whether icons carry their name, or only show it in a tooltip.
-export function startMock(port = 0, { limit = 1000, notice = true, named = true } = {}) {
+// many: extra tenders, for paging and reading several at once.
+export function startMock(port = 0, { limit = 1000, notice = true, named = true, many = 0 } = {}) {
   const d = days => new Date(Date.now() + days * 86400000).toLocaleDateString('en-GB').replaceAll('/', '-')
   const html = `<!doctype html><title>Mock portal</title><style>.ic{display:inline-block;width:16px;height:16px;background:#7526b0}[hidden]{display:none!important}.modal{position:fixed;inset:40px;background:#fff}</style><div id=app></div><div id=tip></div>
-    <script>(${client})(${JSON.stringify({ closing: d(-5), old: d(-100), published: d(-15), ancient: d(-400), limit, notice, named })})</script>`
+    <script>(${client})(${JSON.stringify({ closing: d(-5), old: d(-100), published: d(-15), ancient: d(-400), limit, notice, named, many })})</script>`
   let status = 200
   const server = http.createServer((_, res) => res.writeHead(status, { 'content-type': 'text/html; charset=utf-8' }).end(html))
   return new Promise(ok => server.listen(port, '127.0.0.1', () => ok({

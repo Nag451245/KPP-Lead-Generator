@@ -110,7 +110,9 @@ If something does not match, **History** offers the KPPP page where it happened 
 - `selectors`: buttons and icons, and the wording of the "session expired" message
 - `resultColumns`, `groupColumns`, `itemColumns`, `bidderColumns`: the portal's column names
 - `categories`: `Goods` only; `Works` and `Services` can be added
-- `windowDays`: how far back closing dates are rechecked
+- `windowDays`: how far back closing dates are read, 365 days
+- `sessions`: how many tenders are read at once. Each session needs its own captcha; the first is enough, the others only make it faster.
+  They are asked for once `extraSessionsFrom` tenders are waiting
 - `pauseMs`: the pause after each click
 
 Then compare 30 tenders with the portal by hand, field by field, before relying on the data.

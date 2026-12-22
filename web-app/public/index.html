@@ -94,6 +94,7 @@
   </form>
   <section id="captcha" class="panel" hidden>
     <h2>Type the captcha</h2>
+    <p id="captchaWhy"></p>
     <p>The picture is KPPP's page right now. Collection continues once KPPP accepts your answer.</p>
     <form class="bar" id="captchaForm">
       <label>Captcha text <input id="captchaText" autocomplete="off" required></label>
@@ -389,6 +390,7 @@ async function poll() {
     $('#status').textContent = [s.saveError, s.importing ? 'Getting the latest awards' : s.message === 'Ready to run.' ? '' : s.message].filter(Boolean).join(' ')
     $('#run').hidden = s.status !== 'idle'; $('#stop').hidden = s.status === 'idle'; $('#import').disabled = s.importing
     const waiting = s.status === 'captcha'
+    if (waiting) $('#captchaWhy').textContent = s.message
     if (waiting) $('#shot').src = `/api/captcha.png?${Date.now()}`
     if (waiting && $('#captcha').hidden) { $('#captcha').hidden = false; $('#captchaText').focus() }
     if (!waiting) $('#captcha').hidden = true
