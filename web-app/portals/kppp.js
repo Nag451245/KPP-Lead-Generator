@@ -74,7 +74,10 @@ export function kppp(page, cfg, { settle, checkpoint }) {
     async open() {
       await page.context().clearCookies()
       try { await page.goto(cfg.url, { waitUntil: 'domcontentloaded', timeout: 60000 }) } catch (e) {
-        throw new Error(`${cfg.id} did not open from this server (${/net::\w+/.exec(e.message)?.[0] ?? 'no answer in 60 seconds'}).`)
+        // A plain request needs no browser, so it tells a refused connection from a server too slow to show the page.
+        const answers = await fetch(cfg.url, { signal: AbortSignal.timeout(20000) }).then(() => true, () => false)
+        throw new Error(answers ? `${cfg.id} answers, but its page did not load in 60 seconds. This server is probably too slow or low on memory.`
+          : `${cfg.id} does not accept connections from this server (${/net::\w+/.exec(e.message)?.[0] ?? 'no answer'}).`)
       }
       await settle()
       await click(loc('liveTenders').first())

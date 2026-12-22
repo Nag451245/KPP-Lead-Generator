@@ -42,6 +42,8 @@ First check there: select **Collect from KPPP**. If History shows a connection e
 
 Netlify serves the page and passes data requests on to Render. If the Render address changes, change it in `netlify.toml`.
 
+**KPPP opens only from India.** Checked on 22 December 2026 from 40 servers: the one in India connected, the 39 abroad did not. Render has no region in India, so **Collect from KPPP** cannot work there. It needs a server or PC in India.
+
 **Limits of the free plans**
 - Render stops the app after 15 minutes without a visitor, and the next visit takes about a minute. The daily import then runs when someone opens the app.
 - Keep the page open during a KPPP collection, or Render may stop it. Finished tenders are kept.

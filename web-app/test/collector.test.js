@@ -90,4 +90,10 @@ describe('collector', { concurrency: 3 }, () => {
     await runToEnd(c)
     assert.equal(listAwards(db).length, 4)
   })
+
+  test('a portal that cannot be reached is reported as such', { timeout: 30000 }, async () => {
+    const c = createCollector(openDb(':memory:'), { ...config, url: 'http://127.0.0.1:9/', pauseMs: 20 }, { headless: true })
+    await c.start()
+    assert.match(c.state.message, /does not accept connections from this server/)
+  })
 })
