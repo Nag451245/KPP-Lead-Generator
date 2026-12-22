@@ -1,7 +1,7 @@
 import http from 'node:http'
 import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { getSettings, listAwards, listCompanies, listEmails, listRuns, now, productWords, saveTender, siftTenders } from './db.js'
+import { getSettings, listAwards, listCompanies, listEmails, listRuns, now, productPattern, productWords, saveTender, siftTenders } from './db.js'
 import { REQUIRED, approveAndSend, createDrafts, isEmail } from './emails.js'
 import { workbook } from './excel.js'
 import { importState } from './open-data.js'
@@ -69,7 +69,7 @@ export function createApp({ db, collector, mailer, password, setupCode, open = f
     '/api/runs': () => listRuns(db),
     '/api/settings': () => getSettings(db),
     // For the browser extension. It takes the portal's wording from here, so a correction needs no new extension.
-    '/api/kppp': () => ({ config: kppp, words: productWords(getSettings(db).products) }),
+    '/api/kppp': () => ({ config: kppp, words: productWords(getSettings(db).products), pattern: productPattern(getSettings(db).products).source }),
   }
 
   const post = {

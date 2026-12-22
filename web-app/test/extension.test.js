@@ -62,10 +62,13 @@ test('extension: one captcha, every winner, sent to the app', { timeout: 120000 
   assert.match(log, /laptop: page 1 has 3 tenders/)
   assert.match(log, /RDPR\/1: \d winners read, \d new\. Sent to the app/)
   const [run] = listRuns(db)
-  assert.deepEqual([run.status, run.found, run.added, run.skipped, run.failed, run.notes], ['finished', 6, 6, 3, 0, ''])
+  assert.deepEqual([run.status, run.found, run.added, run.skipped, run.failed, run.notes], ['finished', 6, 5, 3, 0, ''])
   const a = listAwards(db).find(a => a.tender_number === 'RDPR/1' && a.item_code === 'LP-1001' && a.bid_number === 'B2')
   // The pop-up first shows the previous item's winner; that one must not be saved for this item.
-  assert.deepEqual(listAwards(db).filter(a => a.item_code === 'NMT023').map(a => a.bid_number), ['B1'])
+  assert.deepEqual(listAwards(db).filter(a => a.grp === 'Second').map(a => a.bid_number), ['B1'])
+  // The table in the laptop tender is skipped; a tender without any product name is read whole.
+  assert.equal(listAwards(db).some(a => a.item_code === 'NMT023'), false)
+  assert.equal(listAwards(db).find(a => a.tender_number === 'BNU/2').item_name, 'As per annexure')
   const lump = listAwards(db).find(a => a.tender_number === 'BNU/3')
   assert.deepEqual([lump.item_name, lump.company, lump.bid_amount], ['Printers and monitoring of roads', 'ROADCO', '7.00'])
   assert.deepEqual([a.item_name, a.company, a.bidder, a.bid_amount, a.est_value, a.grp, a.category], ['LAPTOPS', 'ASHA TRADERS', 'ASHA RAO', '50000.00', 212672, 'Default', 'Goods'])
@@ -90,7 +93,7 @@ test('extension: waits and carries on when KPPP is busy', { timeout: 120000 }, a
   await press(page)
   assert.equal(await untilFinished(db, page), 1)
   const [run] = listRuns(db)
-  assert.deepEqual([run.status, run.found, run.added, run.failed, run.notes], ['finished', 6, 6, 0, ''])
+  assert.deepEqual([run.status, run.found, run.added, run.failed, run.notes], ['finished', 6, 5, 0, ''])
   // A busy pop-up repeats only that item, not the whole tender.
   const log = JSON.parse(await page.evaluate(() => sessionStorage.getItem('leads-log')))
   assert.equal(log.filter(l => l.includes('Tender Number "RDPR/1"')).length, 1)

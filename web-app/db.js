@@ -5,13 +5,14 @@ const PRODUCTS = 'desktop, laptop, computer, keyboard, key board, mouse, printer
 // Does the text mention one of the comma-separated products, as a whole word, one or many? No products means everything counts.
 const patterns = new Map()
 export const productWords = products => products.split(',').map(p => p.trim()).filter(Boolean)
-export function isProduct(text, products) {
+export function productPattern(products) {
   if (!patterns.has(products)) {
     const words = productWords(products).map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
     patterns.set(products, words.length ? new RegExp(`(?<![a-z0-9])(${words.join('|')})(s|es)?(?![a-z0-9])`, 'i') : /^/)
   }
-  return patterns.get(products).test(text ?? '')
+  return patterns.get(products)
 }
+export const isProduct = (text, products) => productPattern(products).test(text ?? '')
 
 export function openDb(file) {
   const db = new DatabaseSync(file)

@@ -10,7 +10,7 @@ const client = ({ closing, old, published, ancient, limit, notice, named, many, 
     T('BNU/3', 'Printers and monitoring of roads', 'Goods'), T('BNU/BAD', 'Monitoring service', 'Goods'), T('X/OLD', 'Old laptops', 'Goods', ancient, ancient), T('X/OLDER', 'Older laptops', 'Goods', ancient, ancient), T('W/1', 'Road repair', 'Works')]
   for (let i = 1; i <= many; i++) tenders.push(T(`M/${i}`, 'Many scanners', 'Goods'))
   const bids = { 'RDPR/1': { Default: [['NMT023', 'Table', ['B1']], ['LP-1001', 'LAPTOPS', ['B1', 'B2']]], Second: [['LP-1001', 'LAPTOPS', ['B1']]] },
-    'BNU/2': { Default: [['P1', 'Printer', ['B3']]] }, 'BNU/3': 'B4', 'BNU/BAD': { Default: [] }, 'W/1': { Default: [['R1', 'Road', ['B5']]] } }
+    'BNU/2': { Default: [['P1', 'As per annexure', ['B3']]] }, 'BNU/3': 'B4', 'BNU/BAD': { Default: [] }, 'W/1': { Default: [['R1', 'Road', ['B5']]] } }
   for (let i = 1; i <= many; i++) bids[`M/${i}`] = { Default: [['S1', 'Scanner', ['B1']]] }
   const S = 'SURESHA RAMEGOWDA( SURAM ENGINEERS AND CONTRACTORS )'
   const who = { B1: [S, '298800.00'], B2: ['ASHA RAO( ASHA TRADERS )', '50000.00'], B3: [S, '10000.00'], B4: ['ROADCO', '7.00'], B5: ['ROADCO', '9.00'] }

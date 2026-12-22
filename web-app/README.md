@@ -57,6 +57,7 @@ Netlify serves the page and passes data requests on to Render. If the Render add
 **Where KPPP opens.** Checked on 22 December 2026: one of 40 servers around the world connected, in India. Render, AWS in the US and Google Cloud Run in Mumbai did not. It does open on an ordinary PC in India.
 So the Chrome extension in `extension/` collects inside the KPPP page of a person's own browser and sends the winners to the live app, using that browser's login.
 To add it: download and extract the repository, open `chrome://extensions`, switch on Developer mode, select **Load unpacked** and choose the `extension` folder. Log in to the app in the same Chrome, open KPPP's tender search, select **Collect** and type the captcha.
+It opens only the items that match My products, or every item when a tender has none named like them.
 It gets labels, column names and pauses from `portals/kppp.json` through `GET /api/kppp`, so most corrections need only a push. Changes to the extension itself need a new download.
 A PC with Node 24 can also run the whole app with `Start on my computer.bat`; that data stays on the PC.
 

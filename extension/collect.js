@@ -54,7 +54,7 @@ $('#show').onclick = () => {
 }
 const working = yes => { $('#go').hidden = yes; $('#stop').hidden = !yes }
 
-let cfg, run, stopping = false, worked = false, resumed = false, problemPage = null
+let cfg, products, run, stopping = false, worked = false, resumed = false, problemPage = null
 function keepPage() {
   problemPage = document.documentElement.outerHTML
 }
@@ -236,31 +236,37 @@ async function readWinners(tender) {
   // A lump sum tender has one winner for everything and no list of items.
   if (!table('groups')) return rows('bidders').map(r => ({ item_name: tender.tender_name, ...pick(table('bidders'), r, cfg.bidderColumns) }))
   const winners = [], groupRows = () => rows('groups')
-  for (let g = 0; g < groupRows().length; g++) {
-    const group = pick(table('groups'), groupRows()[g], cfg.groupColumns)
-    if (!table('items')) await click(icons('groups', groupRows()[g]).at(-1), 'arrow for the group')
-    await waitFor(() => rows('items').length, 'The list of items')
-    for (let i = 0; i < ownRows(table('items')).length; i++) {
-      const row = ownRows(table('items'))[i], item = pick(table('items'), row, cfg.itemColumns)
-      const { dataset } = document.documentElement
-      delete dataset.leadsStatus
-      // After a break the same icon asks KPPP again, so the items already read are kept.
-      for (let done = false; !done;) {
-        try { await click(icons('items', ownRows(table('items'))[i]).at(-1), `bidder icon for item ${i + 1}`); done = true } catch (e) { if (!(e instanceof Busy)) throw e; await takeBreak(e) }
+  // Only the person's own products are opened. When no item is named like one, all of them are.
+  for (const all of [false, true]) {
+    if (winners.length) break
+    if (all) log('  no item is named like your products, so all items are read')
+    for (let g = 0; g < groupRows().length; g++) {
+      const group = pick(table('groups'), groupRows()[g], cfg.groupColumns)
+      if (!table('items')) await click(icons('groups', groupRows()[g]).at(-1), 'arrow for the group')
+      await waitFor(() => rows('items').length, 'The list of items')
+      for (let i = 0; i < ownRows(table('items')).length; i++) {
+        const row = ownRows(table('items'))[i], item = pick(table('items'), row, cfg.itemColumns)
+        if (!all && !products.test(row.innerText)) { log(`  skip item ${i + 1}: ${item.item_name}`); continue }
+        const { dataset } = document.documentElement
+        delete dataset.leadsStatus
+        // After a break the same icon asks KPPP again, so the items already read are kept.
+        for (let done = false; !done;) {
+          try { await click(icons('items', ownRows(table('items'))[i]).at(-1), `bidder icon for item ${i + 1}`); done = true } catch (e) { if (!(e instanceof Busy)) throw e; await takeBreak(e) }
+        }
+        run.busy = 0
+        // Until KPPP answers, the pop-up shows the previous item's winner.
+        if (Number(dataset.leadsOpen) > 0 || Number(dataset.leadsStatus) >= 400) throw new Error('KPPP did not send the bidders of an item')
+        await waitFor(() => rows('bidders').length, 'The bidder pop-up')
+        const bidders = table('bidders')
+        winners.push(...ownRows(bidders).map(r => ({ ...item, ...group, ...pick(bidders, r, cfg.bidderColumns) })))
+        await click(closeAfter(bidders), 'Close button')
+        await waitFor(() => !table('bidders'), 'The page behind the pop-up')
       }
-      run.busy = 0
-      // Until KPPP answers, the pop-up shows the previous item's winner.
-      if (Number(dataset.leadsOpen) > 0 || Number(dataset.leadsStatus) >= 400) throw new Error('KPPP did not send the bidders of an item')
-      await waitFor(() => rows('bidders').length, 'The bidder pop-up')
-      const bidders = table('bidders')
-      winners.push(...ownRows(bidders).map(r => ({ ...item, ...group, ...pick(bidders, r, cfg.bidderColumns) })))
-      await click(closeAfter(bidders), 'Close button')
-      await waitFor(() => !table('bidders'), 'The page behind the pop-up')
-    }
-    // Closed again, so the next group's items are the only ones on screen.
-    if (g < groupRows().length - 1) {
-      await click(icons('groups', groupRows()[g]).at(-1), 'arrow for the group')
-      await waitFor(() => !table('items'), 'The closed group')
+      // Closed again, so the next group's items are the only ones on screen.
+      if (g < groupRows().length - 1 || (!all && !winners.length)) {
+        await click(icons('groups', groupRows()[g]).at(-1), 'arrow for the group')
+        await waitFor(() => !table('items'), 'The closed group')
+      }
     }
   }
   if (!winners.length) throw new Error('No bidders found on the Selected Bidders page')
@@ -338,6 +344,7 @@ async function collect() {
     say('Connecting to your app. This can take a minute.')
     const setup = await ask('setup')
     cfg = setup.config
+    products = new RegExp(setup.pattern, 'i')
     // Continuing counts from zero, because History already has the first part.
     if (run && !resumed) Object.assign(run, { notes: [], found: 0, added: 0, skipped: 0, failed: 0, idle: 0, busy: 0 })
     run ??= { searches: cfg.categories.flatMap(category => (setup.words.length ? setup.words : ['']).map(word => ({ category, word }))), tenders: [], seen: [], notes: [], found: 0, added: 0, skipped: 0, failed: 0, idle: 0, busy: 0 }
