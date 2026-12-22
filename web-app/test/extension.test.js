@@ -17,7 +17,7 @@ async function setUp(t, mockOptions, products) {
   const portal = mock.url.replace('127.0.0.1', 'localhost')
   const db = openDb(':memory:')
   db.prepare("INSERT INTO settings VALUES ('products', ?)").run(products)
-  const server = createApp({ db, collector: { state: { status: 'idle' } }, password: 'secret', portal: { url: portal, pauseMs: 100, waitMs: 4000, windowDays: 90 } })
+  const server = createApp({ db, collector: { state: { status: 'idle' } }, password: 'secret', portal: { url: portal, pauseMs: 100, busyWaitMs: 500, waitMs: 4000, windowDays: 90 } })
   await new Promise(r => server.listen(0, '127.0.0.1', r))
   const app = `http://127.0.0.1:${server.address().port}`
   // The same extension, pointed at the test servers.
@@ -73,6 +73,28 @@ test('extension: carries on after silent logouts, over several pages, with unnam
   const [run] = listRuns(db)
   assert.deepEqual([run.status, run.found, run.added, run.failed, run.notes], ['finished', 7, 7, 0, ''])
   assert.equal(new Set(listAwards(db).map(a => a.tender_number)).size, 7)
+})
+
+// Requests: 1 laptop search, 2 its tender, 3 printer search, 4 and 5 its tenders. Two breaks in a row, then one while reading.
+test('extension: waits and carries on when KPPP is busy', { timeout: 120000 }, async t => {
+  const { db, page, portal, logIn } = await setUp(t, { busy: [3, 4, 6] }, 'laptop, printer')
+  await logIn()
+  await page.goto(portal)
+  await press(page)
+  assert.equal(await untilFinished(db, page), 1)
+  const [run] = listRuns(db)
+  assert.deepEqual([run.status, run.found, run.added, run.failed, run.notes], ['finished', 6, 6, 0, ''])
+})
+
+test('extension: what was read before KPPP refuses is already in the app', { timeout: 120000 }, async t => {
+  const { db, page, portal, logIn } = await setUp(t, { busy: [3, 4, 5, 6, 7, 8] }, 'laptop, printer')
+  await logIn()
+  await page.goto(portal)
+  await press(page)
+  await untilFinished(db, page)
+  assert.equal(listRuns(db)[0].status, 'stopped')
+  assert.match(listRuns(db)[0].notes, /stayed busy/)
+  assert.deepEqual([...new Set(listAwards(db).map(a => a.tender_number))], ['RDPR/1'])
 })
 
 test('extension: without a login nothing starts', { timeout: 60000 }, async t => {

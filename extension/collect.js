@@ -4,6 +4,7 @@
 const APP = 'https://kppleadgenerator.netlify.app'
 class Stop extends Error {}
 class SessionEnded extends Error {}
+class Busy extends Stop {}
 
 async function ask(type, data) {
   const { value, error } = await chrome.runtime.sendMessage({ type, ...data })
@@ -85,6 +86,7 @@ async function settle() {
   for (const end = Date.now() + 30000; Number(dataset.leadsOpen) > 0 && Date.now() < end;) await sleep(200)
   if (stopping) throw new Stop('Stopped.')
   const status = Number(dataset.leadsStatus)
+  if (status >= 502 && status <= 504) throw new Busy(`KPPP is busy (error ${status}).`)
   if (status === 403 || status === 429 || status >= 500) throw new Stop(`KPPP answered with error ${status}, so the run stopped.`)
   if ((worked && status === 401) || regex(cfg.selectors.sessionEnded).test(document.body.innerText)) throw new SessionEnded('KPPP ended the session.')
 }
@@ -125,39 +127,47 @@ async function search(category, { name = '', number = '' }) {
 const results = () => { const t = table('results'); return t ? ownRows(t).map(row => ({ row, tender: pick(t, row, cfg.resultColumns) })) : [] }
 const pager = text => xpath(`(.//*[self::a or self::button or self::li[not(.//a or .//button)]] | following::*[self::a or self::button or self::li[not(.//a or .//button)]])[normalize-space(.)='${text}' or normalize-space(.)='page ${text}']`, table('results'))[0]
 
-async function findTenders() {
+// Each product's tenders are read before the next product is searched, so results reach the app early.
+async function work() {
   while (run.searches.length) {
-    const { category, word } = run.searches[0]
-    say(`Searching for "${word || 'everything'}". ${run.tenders.length} tenders to read so far.`)
-    await search(category, { name: word })
-    for (let number = 2, previous = ''; ; number++) {
-      const tenders = results().map(r => r.tender)
-      if (tenders.some(t => !t.tender_number)) throw new Error('Cannot read the tender numbers')
-      const page = tenders.map(t => t.tender_number).join('|')
-      if (!tenders.length || page === previous) break
-      previous = page
-      const { read, stop } = await ask('sift', { tenders })
-      const unseen = tenders.filter(t => !run.seen.includes(t.tender_number)).map(t => t.tender_number)
-      const wanted = read.filter(t => unseen.includes(t.tender_number))
-      run.seen.push(...unseen)
-      run.found += unseen.length
-      run.skipped += unseen.length - wanted.length
-      run.tenders.push(...wanted.map(t => ({ ...t, category })))
-      store.save(run)
-      if (stop) break
-      // The arrow is only for numbers not on screen yet, because it could also mean "last page".
-      const next = pager(number) ?? pager('»')
-      if (!next || next.closest('[disabled], [aria-disabled=true], .disabled')) {
-        if (!next && number === 2 && tenders.length >= 20) run.notes.push(`"${word}": no page numbers were found, so only the first page was checked.`)
-        break
-      }
-      await click(next)
-    }
-    worked = true
+    if (!run.searches[0].done) await findTenders(run.searches[0])
+    await readTenders(run.searches[0].word)
     run.searches.shift()
-    run.idle = 0
     store.save(run)
   }
+}
+
+async function findTenders(job) {
+  const { category, word } = job
+  say(`Searching for "${word || 'everything'}". ${run.added} new awards so far, ${run.searches.length - 1} more searches after this.`)
+  await search(category, { name: word })
+  for (let number = 2, previous = ''; ; number++) {
+    const tenders = results().map(r => r.tender)
+    if (tenders.some(t => !t.tender_number)) throw new Error('Cannot read the tender numbers')
+    const page = tenders.map(t => t.tender_number).join('|')
+    if (!tenders.length || page === previous) break
+    previous = page
+    const { read, stop } = await ask('sift', { tenders })
+    const unseen = tenders.filter(t => !run.seen.includes(t.tender_number)).map(t => t.tender_number)
+    const wanted = read.filter(t => unseen.includes(t.tender_number))
+    run.seen.push(...unseen)
+    run.found += unseen.length
+    run.skipped += unseen.length - wanted.length
+    run.tenders.push(...wanted.map(t => ({ ...t, category })))
+    store.save(run)
+    if (stop) break
+    // The arrow is only for numbers not on screen yet, because it could also mean "last page".
+    const next = pager(number) ?? pager('»')
+    if (!next || next.closest('[disabled], [aria-disabled=true], .disabled')) {
+      if (!next && number === 2 && tenders.length >= 20) run.notes.push(`"${word}": no page numbers were found, so only the first page was checked.`)
+      break
+    }
+    await click(next)
+  }
+  worked = job.done = true
+  run.idle = run.busy = 0
+  run.total = run.tenders.length
+  store.save(run)
 }
 
 async function openBidders(row) {
@@ -213,18 +223,17 @@ async function readWinners(tender) {
 
 const lostSession = async e => e instanceof SessionEnded || ((worked || resumed) && !(await form().then(() => true, e => { if (e instanceof Stop) throw e; return false })))
 
-async function readTenders() {
-  run.total ??= run.tenders.length
+async function readTenders(word) {
   while (run.tenders.length) {
     const [tender] = run.tenders, number = tender.tender_number
-    say(`Reading ${number}: ${run.total - run.tenders.length + 1} of ${run.total}. ${run.added} new awards so far. Keep this tab open.`)
+    say(`${word}: reading ${number}, ${run.total - run.tenders.length + 1} of ${run.total}. ${run.added} new awards so far. Keep this tab open.`)
     if (await ask('claim', { number })) {
       try {
         const { category, ...rest } = tender
         const winners = await readWinners(tender)
         run.added += (await ask('save', { category, tender: rest, winners })).added
         worked = true
-        run.idle = 0
+        run.idle = run.busy = 0
         run.fresh = false
       } catch (e) {
         if (e instanceof Stop) throw e
@@ -245,9 +254,24 @@ async function readTenders() {
   }
 }
 
+// KPPP asked for a break: wait 1, 2, 4 and then 8 minutes, and click more slowly afterwards.
+async function takeBreak(e) {
+  if (++run.busy > 4) throw new Stop(`${e.message} It stayed busy after four breaks. Try again later.`)
+  store.save(run)
+  cfg.pauseMs = Math.min(cfg.pauseMs * 1.5, Math.max(cfg.pauseMs, 10000))
+  for (const end = Date.now() + cfg.busyWaitMs * 2 ** (run.busy - 1); Date.now() < end;) {
+    if (stopping) throw new Stop('Stopped.')
+    say(`${e.message} Trying again in ${Math.ceil((end - Date.now()) / 1000)} seconds. ${run.added} new awards so far.`)
+    await sleep(1000)
+  }
+  delete document.documentElement.dataset.leadsStatus
+}
+
 async function finish(status, message) {
   store.clear()
   working(false)
+  // Anything left can be continued from the same page.
+  $('#go').textContent = run.searches.length ? 'Continue' : 'Collect'
   const { found, added, skipped, failed, notes } = run
   if (status !== 'finished') notes.push(message)
   else if (!found) { keepPage(); notes.push('Found zero tenders. KPPP\'s page may have changed.') }
@@ -263,15 +287,18 @@ async function collect() {
     say('Connecting to your app. This can take a minute.')
     const setup = await ask('setup')
     cfg = setup.config
-    run ??= { searches: cfg.categories.flatMap(category => (setup.words.length ? setup.words : ['']).map(word => ({ category, word }))), tenders: [], seen: [], notes: [], found: 0, added: 0, skipped: 0, failed: 0, idle: 0 }
+    // Continuing counts from zero, because History already has the first part.
+    if (run && !resumed) Object.assign(run, { notes: [], found: 0, added: 0, skipped: 0, failed: 0, idle: 0, busy: 0 })
+    run ??= { searches: cfg.categories.flatMap(category => (setup.words.length ? setup.words : ['']).map(word => ({ category, word }))), tenders: [], seen: [], notes: [], found: 0, added: 0, skipped: 0, failed: 0, idle: 0, busy: 0 }
     run.fresh = true
     store.save(run)
     if (location.hash !== new URL(cfg.url).hash && !field('status')) location.hash = new URL(cfg.url).hash
     if (!field('status')) say('Type the captcha on this page and select Check. Collecting then starts by itself.')
     await waitFor(() => field('status'), 'The search form', 3600000)
     delete document.documentElement.dataset.leadsStatus
-    await findTenders()
-    await readTenders()
+    for (let over = false; !over;) {
+      try { await work(); over = true } catch (e) { if (!(e instanceof Busy)) throw e; await takeBreak(e) }
+    }
     await finish('finished')
   } catch (e) {
     if (stopping || e instanceof Stop) return run ? finish('stopped', e.message) : (working(false), say(e.message))
@@ -287,7 +314,7 @@ async function collect() {
     location.reload()
   }
 }
-$('#go').onclick = () => { run = null; resumed = false; collect() }
+$('#go').onclick = () => { if (!run?.searches.length) run = null; resumed = false; collect() }
 $('#stop').onclick = () => { stopping = true; say('Stopping.') }
 say('Finds the winners of awarded tenders for your products and sends them to your app.')
 run = store.load()

@@ -2,7 +2,7 @@
 // The HTML behind them is a guess.
 import http from 'node:http'
 
-const client = ({ closing, old, published, ancient, limit, notice, named, many, slow }) => {
+const client = ({ closing, old, published, ancient, limit, notice, named, many, slow, busy }) => {
   const app = document.getElementById('app'), $ = s => document.querySelector(s)
   const dept = 'Rural Development and Panchayat Raj Department'
   const T = (n, name, cat, close = closing, pub = published, est = '---') => ({ n, name, cat, close, pub, est })
@@ -29,8 +29,9 @@ const client = ({ closing, old, published, ancient, limit, notice, named, many, 
       <div><label>Status<span>*</span></label><select id=status><option>-- Select --</option><option>Published</option><option>Awarded</option></select></div></fieldset>
       <a onclick="adv.hidden = !adv.hidden">Advanced Search <i class=ic></i></a><div id=adv hidden><label>Tender Name <i class=ic></i></label><input id=nam><label>Sub-Category</label><input></div>
       <button>Close</button><button>Clear</button><button onclick="find()"><span>Search</span></button><div id=out></div>` },
+    // busy: which of these requests are answered with error 503.
     // slow: the site answers later, while the old results are still on screen.
-    find() { slow ? fetch('/slow').then(() => window.filter()) : window.filter() },
+    find() { slow ? fetch('/slow').then(r => { if (r.ok) window.filter() }) : window.filter() },
     filter() { const has = (a, b) => a.toLowerCase().includes(b.toLowerCase())
       found = $('#status').value === 'Awarded' ? tenders.filter(t => t.cat === $('#cat').value && has(t.name, $('#nam').value) && has(t.n, $('#num').value)) : []; p = 0; list() },
     list() { const at = found.slice(p * 3, p * 3 + 3)
@@ -54,12 +55,12 @@ const client = ({ closing, old, published, ancient, limit, notice, named, many, 
 // limit: how many tenders one session may open. notice: whether the portal says so when it ends the session.
 // named: whether icons carry their name, or only show it in a tooltip.
 // many: extra tenders, for paging and reading several at once.
-export function startMock(port = 0, { limit = 1000, notice = true, named = true, many = 0, slow = false } = {}) {
+export function startMock(port = 0, { limit = 1000, notice = true, named = true, many = 0, slow = false, busy = [] } = {}) {
   const d = days => new Date(Date.now() + days * 86400000).toLocaleDateString('en-GB').replaceAll('/', '-')
   const html = `<!doctype html><title>Mock portal</title><style>.ic{display:inline-block;width:16px;height:16px;background:#7526b0}[hidden]{display:none!important}.modal{position:fixed;inset:40px;background:#fff}</style><div id=app></div><div id=tip></div>
-    <script>(${client})(${JSON.stringify({ closing: d(-5), old: d(-100), published: d(-15), ancient: d(-400), limit, notice, named, many, slow })})</script>`
-  let status = 200
-  const server = http.createServer((req, res) => req.url === '/slow' ? setTimeout(() => res.end(), 600) : res.writeHead(status, { 'content-type': 'text/html; charset=utf-8' }).end(html))
+    <script>(${client})(${JSON.stringify({ closing: d(-5), old: d(-100), published: d(-15), ancient: d(-400), limit, notice, named, many, slow, busy })})</script>`
+  let status = 200, asked = 0
+  const server = http.createServer((req, res) => req.url === '/slow' ? setTimeout(() => res.writeHead(busy.includes(++asked) ? 503 : 200).end(), 600) : res.writeHead(status, { 'content-type': 'text/html; charset=utf-8' }).end(html))
   return new Promise(ok => server.listen(port, '127.0.0.1', () => ok({
     url: `http://127.0.0.1:${server.address().port}/`, refuse: code => { status = code }, close: () => server.close() })))
 }
