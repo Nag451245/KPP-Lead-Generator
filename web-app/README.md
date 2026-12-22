@@ -55,7 +55,10 @@ After a code change, run `git pull && bash deploy.sh`. The live copy keeps its p
 Netlify serves the page and passes data requests on to Render. If the Render address changes, change it in `netlify.toml`.
 
 **Where KPPP opens.** Checked on 22 December 2026: one of 40 servers around the world connected, in India. Render, AWS in the US and Google Cloud Run in Mumbai did not. It does open on an ordinary PC in India.
-So collect there: download the repository, extract it and double-click `Start on my computer.bat`. Its data stays on that PC and is not sent to the live app yet.
+So the Chrome extension in `extension/` collects inside the KPPP page of a person's own browser and sends the winners to the live app, using that browser's login.
+To add it: download and extract the repository, open `chrome://extensions`, switch on Developer mode, select **Load unpacked** and choose the `extension` folder. Log in to the app in the same Chrome, open KPPP's tender search, select **Collect** and type the captcha.
+It gets labels, column names and pauses from `portals/kppp.json` through `GET /api/kppp`, so most corrections need only a push. Changes to the extension itself need a new download.
+A PC with Node 24 can also run the whole app with `Start on my computer.bat`; that data stays on the PC.
 
 **Limits of the free plans**
 - Render stops the app after 15 minutes without a visitor, and the next visit takes about a minute. The daily import then runs when someone opens the app.

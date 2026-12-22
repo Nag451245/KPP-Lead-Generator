@@ -1,0 +1,86 @@
+// Loads the real extension in a browser, against the mock portal and a password-protected app on another host.
+import { describe, test } from 'node:test'
+import assert from 'node:assert/strict'
+import { cpSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { chromium } from 'playwright-core'
+import { createApp } from '../app.js'
+import { listAwards, listRuns, openDb } from '../db.js'
+import { startMock } from './mock-portal.js'
+
+const folder = fileURLToPath(new URL('../../extension', import.meta.url))
+
+async function setUp(t, mockOptions, products) {
+  const mock = await startMock(0, { slow: true, ...mockOptions })
+  const portal = mock.url.replace('127.0.0.1', 'localhost')
+  const db = openDb(':memory:')
+  db.prepare("INSERT INTO settings VALUES ('products', ?)").run(products)
+  const server = createApp({ db, collector: { state: { status: 'idle' } }, password: 'secret', portal: { url: portal, pauseMs: 100, waitMs: 4000, windowDays: 90 } })
+  await new Promise(r => server.listen(0, '127.0.0.1', r))
+  const app = `http://127.0.0.1:${server.address().port}`
+  // The same extension, pointed at the test servers.
+  const copy = join(mkdtempSync(join(tmpdir(), 'leads-ext-')), 'extension')
+  cpSync(folder, copy, { recursive: true })
+  for (const f of readdirSync(copy)) writeFileSync(join(copy, f), readFileSync(join(copy, f), 'utf8')
+    .replaceAll('https://kppp.karnataka.gov.in/*', 'http://localhost/*').replaceAll('https://kppleadgenerator.netlify.app/*', 'http://127.0.0.1/*').replaceAll('https://kppleadgenerator.netlify.app', app))
+  const browser = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'leads-profile-')), {
+    ...process.platform === 'win32' ? { channel: 'msedge' } : {}, headless: false, ignoreDefaultArgs: ['--disable-extensions'],
+    args: ['--headless=new', `--disable-extensions-except=${copy}`, `--load-extension=${copy}`] })
+  t.after(async () => { await browser.close(); server.close(); mock.close() })
+  const page = await browser.newPage()
+  const logIn = async () => { await page.goto(app); await page.fill('#password', 'secret'); await page.click('#loginButton'); await page.waitForSelector('nav:not([hidden])') }
+  return { db, page, portal, logIn }
+}
+// The box is closed to the page, so tests press its button by position and read results from the database.
+const press = async page => {
+  await page.waitForTimeout(1500)
+  const { width, height } = page.viewportSize()
+  await page.mouse.click(width - 290, height - 40)
+}
+async function untilFinished(db, page) {
+  let captchas = 0
+  for (const end = Date.now() + 100000; !listRuns(db).length;) {
+    if (Date.now() > end) throw new Error('The extension did not finish')
+    if (await page.locator('#code').isVisible().catch(() => false)) {
+      await page.fill('#code', 'Q7RX').then(() => page.click('[value=Check]')).then(() => { captchas++ }, () => {})
+    }
+    await page.waitForTimeout(200)
+  }
+  return captchas
+}
+
+describe('extension', { concurrency: 3 }, () => {
+test('extension: one captcha, every winner, sent to the app', { timeout: 120000 }, async t => {
+  const { db, page, portal, logIn } = await setUp(t, {}, 'laptop, printer')
+  await logIn()
+  await page.goto(portal)
+  await press(page)
+  assert.equal(await untilFinished(db, page), 1)
+  const [run] = listRuns(db)
+  assert.deepEqual([run.status, run.found, run.added, run.skipped, run.failed, run.notes], ['finished', 6, 6, 3, 0, ''])
+  const a = listAwards(db).find(a => a.tender_number === 'RDPR/1' && a.item_code === 'LP-1001' && a.bid_number === 'B2')
+  assert.deepEqual([a.item_name, a.company, a.bidder, a.bid_amount, a.est_value, a.grp, a.category], ['LAPTOPS', 'ASHA TRADERS', 'ASHA RAO', '50000.00', 212672, 'Default', 'Goods'])
+})
+
+test('extension: carries on after silent logouts, over several pages, with unnamed icons', { timeout: 120000 }, async t => {
+  const { db, page, portal, logIn } = await setUp(t, { many: 7, limit: 3, notice: false, named: false }, 'scanner')
+  await logIn()
+  await page.goto(portal)
+  await press(page)
+  assert.equal(await untilFinished(db, page), 3)
+  const [run] = listRuns(db)
+  assert.deepEqual([run.status, run.found, run.added, run.failed, run.notes], ['finished', 7, 7, 0, ''])
+  assert.equal(new Set(listAwards(db).map(a => a.tender_number)).size, 7)
+})
+
+test('extension: without a login nothing starts', { timeout: 60000 }, async t => {
+  const { db, page, portal } = await setUp(t, {}, 'laptop')
+  await page.goto(portal)
+  await press(page)
+  await page.waitForTimeout(3000)
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('leads-run')), null)
+  assert.equal(listRuns(db).length, 0)
+})
+})

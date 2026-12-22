@@ -1,12 +1,13 @@
 import http from 'node:http'
 import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { getSettings, listAwards, listCompanies, listEmails, listRuns, now } from './db.js'
+import { getSettings, listAwards, listCompanies, listEmails, listRuns, now, productWords, saveTender, siftTenders } from './db.js'
 import { REQUIRED, approveAndSend, createDrafts, isEmail } from './emails.js'
 import { workbook } from './excel.js'
 import { importState } from './open-data.js'
 
 const PAGE = new URL('./public/index.html', import.meta.url)
+const KPPP = JSON.parse(readFileSync(new URL('./portals/kppp.json', import.meta.url), 'utf8'))
 // shortcut: the screen shows the newest 500 awards, add paging when searching is not enough. Excel has them all.
 const SCREEN_LIMIT = 500
 
@@ -35,7 +36,8 @@ async function readJson(req) {
   return JSON.parse(body || '{}')
 }
 
-export function createApp({ db, collector, mailer, password, setupCode, open = false, importAwards, persist = async () => {}, saveError = () => null }) {
+export function createApp({ db, collector, mailer, password, setupCode, open = false, portal, importAwards, persist = async () => {}, saveError = () => null }) {
+  const kppp = { ...KPPP, ...portal }
   // Wrong passwords are answered one at a time, half a second apart, which makes guessing hopeless.
   let guesses = Promise.resolve()
   const locked = !!(password || setupCode)
@@ -66,6 +68,8 @@ export function createApp({ db, collector, mailer, password, setupCode, open = f
     '/api/emails': () => listEmails(db),
     '/api/runs': () => listRuns(db),
     '/api/settings': () => getSettings(db),
+    // For the browser extension. It takes the portal's wording from here, so a correction needs no new extension.
+    '/api/kppp': () => ({ config: kppp, words: productWords(getSettings(db).products) }),
   }
 
   const post = {
@@ -87,6 +91,17 @@ export function createApp({ db, collector, mailer, password, setupCode, open = f
     '/api/block': b => {
       if (!['opted_out', 'bounced'].includes(b.status)) throw new Error('Unknown status')
       db.prepare('UPDATE companies SET status = ? WHERE id = ?').run(b.status, activeCompany(b.id).id)
+    },
+    '/api/kppp/sift': b => siftTenders(db, kppp, b.tenders),
+    '/api/kppp/save': b => {
+      if (!kppp.categories.includes(b.category)) throw new Error('Unknown category')
+      return { added: saveTender(db, kppp, b.category, b.tender, b.winners) }
+    },
+    '/api/kppp/finish': b => {
+      if (!['finished', 'stopped', 'failed'].includes(b.status)) throw new Error('Unknown status')
+      const n = k => Math.max(0, Math.trunc(Number(b[k])) || 0)
+      db.prepare('INSERT INTO runs (started, portal, category, found, added, skipped, failed, status, notes) VALUES (?,?,?,?,?,?,?,?,?)')
+        .run(now(), kppp.id, 'Chrome extension', n('found'), n('added'), n('skipped'), n('failed'), b.status, String(b.notes ?? '').slice(0, 5000))
     },
     '/api/drafts': () => ({ created: createDrafts(db) }),
     '/api/approve': b => approveAndSend(db, mailer, b.ids, b.approvedBy, persist),

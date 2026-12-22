@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "KPPP award collector",
+  "version": "1.0",
+  "description": "Reads the winners of awarded KPPP tenders for your products and sends them to your Tender award leads app.",
+  "permissions": ["storage"],
+  "host_permissions": ["https://kppleadgenerator.netlify.app/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    { "matches": ["https://kppp.karnataka.gov.in/*"], "js": ["requests.js"], "run_at": "document_start", "world": "MAIN" },
+    { "matches": ["https://kppp.karnataka.gov.in/*"], "js": ["collect.js"] }
+  ]
+}

@@ -1,6 +1,6 @@
 import { chromium } from 'playwright-core'
 import { kppp } from './portals/kppp.js'
-import { getSettings, isProduct, money, now, parseDate, productWords, saveAward } from './db.js'
+import { getSettings, now, productWords, saveTender, siftTenders } from './db.js'
 
 class Stop extends Error {}
 class SessionEnded extends Error {}
@@ -156,26 +156,18 @@ export function createCollector(db, cfg, { headless = false } = {}) {
   }
 
   async function findTenders(category, c, left, s) {
-    const oldest = new Date(Date.now() - cfg.windowDays * 86400000)
-    // shortcut: results come newest published first and tenders are taken to stay open for 90 days at most, raise it if long ones are missed.
-    const tooOld = new Date(oldest - 90 * 86400000)
-    const { products } = getSettings(db)
-    const done = db.prepare('SELECT 1 FROM tenders_done WHERE portal = ? AND tender_number = ?')
     while (left.words.length) {
       const [word] = left.words
       let page = 0
       for await (const tenders of s.adapter.list(category, word)) {
         set('running', `${category}: searching${word && ` for "${word}"`}, page ${++page}. ${left.tenders.length} tenders to read so far.`)
-        for (const tender of tenders.filter(t => !left.seen.has(t.tender_number))) {
-          left.seen.add(tender.tender_number)
-          c.found++
-          const closing = parseDate(tender.closing)
-          // Skipped tenders are not marked as done, so changing the product list later picks them up.
-          if (!isProduct(tender.tender_name, products) || (closing && closing < oldest) || done.get(cfg.id, tender.tender_number)) c.skipped++
-          else left.tenders.push(tender)
-        }
+        const unseen = tenders.filter(t => !left.seen.has(t.tender_number)), { read, stop } = siftTenders(db, cfg, unseen)
+        for (const t of unseen) left.seen.add(t.tender_number)
+        c.found += unseen.length
+        c.skipped += unseen.length - read.length
+        left.tenders.push(...read)
         c.save()
-        if (tenders.every(t => parseDate(t.published) && parseDate(t.published) < tooOld)) break
+        if (unseen.length && stop) break
       }
       s.worked = true
       s.steps++
@@ -191,9 +183,9 @@ export function createCollector(db, cfg, { headless = false } = {}) {
       const busy = sessions.filter(s => s.busy).length
       set('running', `${category}: ${left.total - left.tenders.length - busy} of ${left.total} tenders read, ${busy} open now.`)
       try {
-        const est_value = Math.round(money(tender.est_value)) || null
-        await s.adapter.winners(category, tender, w => { if (saveAward(db, { ...w, est_value, portal: cfg.id, category })) c.added++ })
-        db.prepare('INSERT OR IGNORE INTO tenders_done VALUES (?,?,?)').run(cfg.id, tender.tender_number, now())
+        const winners = []
+        await s.adapter.winners(category, tender, w => winners.push(w))
+        c.added += saveTender(db, cfg, category, tender, winners)
         s.worked = true
         s.fresh = false
         s.steps++

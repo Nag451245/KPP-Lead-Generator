@@ -122,6 +122,29 @@ export function saveAward(db, a) {
   }
 }
 
+// Of one page of the portal's results, the tenders worth opening. stop: the rest of the list is too old to look at.
+export function siftTenders(db, { id, windowDays }, tenders) {
+  const oldest = new Date(Date.now() - windowDays * 86400000)
+  // shortcut: results come newest published first and tenders are taken to stay open for 90 days at most, raise it if long ones are missed.
+  const tooOld = new Date(oldest - 90 * 86400000)
+  const { products } = getSettings(db)
+  const done = db.prepare('SELECT 1 FROM tenders_done WHERE portal = ? AND tender_number = ?')
+  return {
+    // Skipped tenders are not marked as done, so changing the product list later picks them up.
+    read: tenders.filter(t => isProduct(t.tender_name, products) && !(parseDate(t.closing) < oldest && parseDate(t.closing)) && !done.get(id, t.tender_number)),
+    stop: tenders.every(t => parseDate(t.published) && parseDate(t.published) < tooOld),
+  }
+}
+
+// Saves one tender's winners and marks it as read. Returns how many awards are new.
+export function saveTender(db, { id }, category, tender, winners) {
+  if (!winners.length) throw new Error('No bidders found for this tender')
+  const est_value = Math.round(money(tender.est_value)) || null
+  const added = winners.filter(w => saveAward(db, { ...tender, ...w, est_value, portal: id, category })).length
+  db.prepare('INSERT OR IGNORE INTO tenders_done VALUES (?,?,?)').run(id, tender.tender_number, now())
+  return added
+}
+
 // award_date is a YYYY-MM-DD day. Awards read from the portal have no award date, so the day we first saw them stands in.
 const AWARD_DATE = "coalesce(a.awarded, substr(a.first_seen, 1, 10))"
 const NAMES = "a.tender_name || ' ' || a.item_name"

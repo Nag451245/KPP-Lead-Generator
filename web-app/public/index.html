@@ -102,6 +102,16 @@
     </form>
     <img id="shot" alt="Live picture of the portal page showing the captcha">
   </section>
+  <section id="collectHelp" class="panel" hidden>
+    <h2>Collect from KPPP in your own Chrome</h2>
+    <p>KPPP does not answer this server, so the collecting is done by a small Chrome extension on your computer.</p>
+    <ol>
+      <li>First time only: <a href="https://github.com/Nag451245/KPP-Lead-Generator/archive/refs/heads/main.zip">download the app</a>, right-click the ZIP and choose Extract All. In Chrome open <code>chrome://extensions</code>, switch on Developer mode, select Load unpacked and choose the folder named <code>extension</code>.</li>
+      <li>Stay logged in here, in the same Chrome.</li>
+      <li>Open <a href="https://kppp.karnataka.gov.in/#/portal/searchTender/live" target="_blank" rel="noopener">KPPP's tender search</a> and select Collect in the box at the bottom right.</li>
+      <li>Type the captcha. The results appear here by themselves.</li>
+    </ol>
+  </section>
   <p id="note" role="alert"></p>
   <div id="view"></div>
 </main>
@@ -341,7 +351,7 @@ function go(name) {
 }
 for (const name of Object.keys(views)) $('nav').append(el('button', { onclick: () => go(name) }, name))
 
-$('#run').onclick = () => act(() => api('run', {}), '').then(poll)
+$('#run').onclick = () => online ? $('#collectHelp').hidden = !$('#collectHelp').hidden : act(() => api('run', {}), '').then(poll)
 $('#stop').onclick = () => act(() => api('stop', {}), '')
 $('#import').onclick = () => act(() => api('import', {}), 'Getting the latest awards. This can take a minute.').then(poll)
 $('#logout').onclick = () => api('logout', {}).then(poll).catch(e => say(e.message, true))
@@ -374,9 +384,9 @@ $('#captchaForm').onsubmit = ev => {
 function signedIn(yes) {
   if ($('nav').hidden !== yes) return
   $('nav').hidden = !yes; $('#actions').hidden = !yes; $('#login').hidden = yes
-  if (yes) go(current); else { $('#view').replaceChildren(); $('#captcha').hidden = true; $('#password').focus() }
+  if (yes) go(current); else { $('#view').replaceChildren(); $('#captcha').hidden = $('#collectHelp').hidden = true; $('#password').focus() }
 }
-let last, importing = false, idle = false, lastTouch = Date.now()
+let online = false, last, importing = false, idle = false, lastTouch = Date.now()
 for (const type of ['pointermove', 'pointerdown', 'keydown']) addEventListener(type, () => { lastTouch = Date.now() })
 // A forgotten tab must not keep the server awake, because its free hours are limited.
 const unattended = () => idle && (document.hidden || Date.now() - lastTouch > 600000)
@@ -386,6 +396,7 @@ async function poll() {
     canSend = s.canSend
     signedIn(true)
     $('#logout').hidden = !s.login
+    online = s.login
     idle = s.status === 'idle' && !s.importing
     $('#status').textContent = [s.saveError, s.importing ? 'Getting the latest awards' : s.message === 'Ready to run.' ? '' : s.message].filter(Boolean).join(' ')
     $('#run').hidden = s.status !== 'idle'; $('#stop').hidden = s.status === 'idle'; $('#import').disabled = s.importing
