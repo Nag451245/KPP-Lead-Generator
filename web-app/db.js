@@ -4,9 +4,10 @@ const PRODUCTS = 'desktop, laptop, computer, keyboard, key board, mouse, printer
 
 // Does the text mention one of the comma-separated products, as a whole word, one or many? No products means everything counts.
 const patterns = new Map()
+export const productWords = products => products.split(',').map(p => p.trim()).filter(Boolean)
 export function isProduct(text, products) {
   if (!patterns.has(products)) {
-    const words = products.split(',').map(p => p.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).filter(Boolean)
+    const words = productWords(products).map(p => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
     patterns.set(products, words.length ? new RegExp(`(?<![a-z0-9])(${words.join('|')})(s|es)?(?![a-z0-9])`, 'i') : /^/)
   }
   return patterns.get(products).test(text ?? '')
@@ -66,6 +67,8 @@ const tidy = s => (s ?? '').replace(/\s+/g, ' ').trim()
 // "SURESHA RAMEGOWDA( SURAM ENGINEERS )" or "K REDDY (1)( LNR VENTURES )" -> person and company
 export function splitBidder(raw, company) {
   const text = tidy(raw)
+  // KPPP often repeats the whole bidder name as the company name.
+  if (tidy(company) === text) company = ''
   const m = text.match(/^([^(]+?)\s*(?:\(\d+\)\s*)?\((.+)\)$/)
   if (tidy(company)) return { person: tidy(m ? m[1] : text), company: tidy(company) }
   // "S KEMPARAJU (2)" has a number, not a company: use the person's name.

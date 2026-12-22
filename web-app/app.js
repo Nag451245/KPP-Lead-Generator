@@ -135,6 +135,11 @@ export function createApp({ db, collector, mailer, password, setupCode, open = f
           const image = await collector.screenshot()
           return image ? send(200, 'image/png', image) : json(404, { error: 'No captcha is waiting' })
         }
+        // Sent as a download, so nothing in the portal's page can run inside this app.
+        if (url.pathname === '/api/problem.html') {
+          const html = collector.problemPage()
+          return html ? send(200, 'application/octet-stream', html, { 'content-disposition': 'attachment; filename="kppp-page.html"' }) : json(404, { error: 'No page was kept' })
+        }
         if (url.pathname === '/awards.xlsx') return send(200, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
           await workbook(db, filters(url)), { 'content-disposition': `attachment; filename="tender-awards-${new Date().toLocaleDateString('en-CA')}.xlsx"` })
         if (get[url.pathname]) return json(200, get[url.pathname](url))

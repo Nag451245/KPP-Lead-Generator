@@ -1,51 +1,47 @@
 {
   "id": "KPPP",
   "url": "https://kppp.karnataka.gov.in/#/portal/searchTender/live",
-  "categories": ["Goods", "Works", "Services"],
+  "categories": ["Goods"],
   "status": "Awarded",
   "windowDays": 90,
   "pauseMs": 2000,
   "waitMs": 30000,
   "captchaMinutes": 10,
+  "fields": { "status": "Status", "category": "Category", "tenderNumber": "Tender Number", "tenderName": "Tender Name" },
   "selectors": {
-    "liveTenders": "a:has-text('Live Tenders'), button:has-text('Live Tenders')",
+    "liveTenders": "a:has-text('Live Tenders'), button:has-text('Live Tenders'), :text-is('Live Tenders')",
     "sessionEnded": "text=/session (has |is |was )?(been )?(expired|ended|timed out|invalid)|(log|sign) ?in again/i",
     "captchaInput": "input[placeholder*='captcha' i], input[name*='captcha' i], input[id*='captcha' i], input[formcontrolname*='captcha' i], input:near(:text-is('Check'), 80)",
     "captchaSubmit": "button:has-text('Check'), :text-is('Check')",
-    "statusField": "select[name*='status' i], select[formcontrolname*='status' i], mat-select[formcontrolname*='status' i]",
-    "categoryField": "select[name*='category' i], select[formcontrolname*='category' i], mat-select[formcontrolname*='category' i]",
     "dropdownOption": "mat-option, [role='option']",
-    "search": "button:has-text('Search')",
-    "resultsTable": "table:has(th:has-text('Tender Number'))",
-    "noResults": "text=/no (records|tenders|data|results)/i",
-    "nextPage": "button[aria-label*='next page' i], a[aria-label*='next' i]",
-    "rowMenu": "button:has-text('more_vert'), button[aria-haspopup='menu'], button[aria-label*='action' i]",
-    "viewBidders": "text=/View Selected Bidders/i",
-    "groupPanel": "mat-expansion-panel, .accordion-item",
-    "groupHeader": "mat-expansion-panel-header, .accordion-button",
-    "bidderLink": "td a, td button",
-    "popup": "mat-dialog-container, [role='dialog'], .modal.show",
-    "popupClose": "button:has-text('Close'), button[aria-label*='close' i]",
-    "back": "button:has-text('Back'), a:has-text('Back')"
+    "advancedSearch": "text=/^\\s*Advanced Search/i",
+    "search": "xpath=//*[self::button or self::a or self::input][normalize-space(.)='Search' or @value='Search']",
+    "noResults": "text=/no (records?|tenders?|data|results?)/i",
+    "nextPage": "[aria-label*='next' i], [title*='next' i], .pagination-next a, :text-matches('^\\\\s*(next\\\\b.*|[›>])\\\\s*$', 'i')",
+    "viewBidders": "[title*='View Selected Bidder' i], [aria-label*='View Selected Bidder' i], [alt*='View Selected Bidder' i], [mattooltip*='View Selected Bidder' i], [ngbtooltip*='View Selected Bidder' i], [ng-reflect-message*='View Selected Bidder' i], [data-bs-original-title*='View Selected Bidder' i]",
+    "tooltip": ":text-matches('View Selected Bidder', 'i')"
   },
+  "tables": { "results": "Tender Number", "groups": "Group Name", "items": "Item Code", "bidders": "Bidder Name" },
   "resultColumns": {
-    "tender_number": ["Tender Number", "Tender No"],
-    "tender_name": ["Tender Name", "Tender Title", "Title"],
-    "entity": ["Procuring Entity", "Department"],
+    "tender_number": ["Tender Number"],
+    "tender_name": ["Tender Name"],
+    "entity": ["Procuring Entity"],
     "location": ["Location"],
-    "published": ["Published Date", "Published On"],
-    "closing": ["Closing Date", "Bid Submission Closing Date"]
+    "est_value": ["Estimated Value"],
+    "published": ["NIT Published Date"],
+    "closing": ["Last Date & Time for Bid Closure"]
   },
+  "groupColumns": { "grp": ["Group Name"] },
   "itemColumns": {
     "item_code": ["Item Code"],
-    "item_name": ["Item Name", "Item Description"],
-    "quantity": ["Quantity", "Qty"]
+    "item_name": ["Name"],
+    "quantity": ["Quantity"]
   },
-  "popupLabels": {
-    "bidder_raw": ["Bidder Name", "Name"],
-    "company": ["Company Name", "Company"],
-    "bid_number": ["Bid Number", "Bid No"],
+  "bidderColumns": {
+    "bidder_raw": ["Bidder Name"],
+    "company": ["Company Name"],
+    "bid_number": ["Bid Number"],
     "bid_amount": ["Bid Amount"],
-    "negotiated_amount": ["Negotiated Amount"]
+    "negotiated_amount": ["Negotiation Amount"]
   }
 }

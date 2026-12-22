@@ -1,68 +1,90 @@
-// KPPP adapter: open a session, list awarded tenders, read one tender's winners.
-// Everything that depends on the page's wording or layout is in kppp.json.
+// KPPP adapter: open a session, search awarded tenders by name, read one tender's winners.
+// Built from screenshots of the real site (December 2026). Wording is in kppp.json.
 
 const clean = s => (s ?? '').replace(/\s+/g, ' ').trim()
 
-// Maps { field: [header names] } onto a table row: { field: cell text }
+// Maps { field: [header names] } onto a table row: { field: cell text }. KPPP shows an empty value as ---
 function pick(headers, cells, columns) {
-  const find = names => {
-    for (const n of names) {
-      const i = headers.findIndex(h => h.toLowerCase() === n.toLowerCase())
-      if (i >= 0) return i
-    }
-    return headers.findIndex(h => names.some(n => h.toLowerCase().startsWith(n.toLowerCase())))
-  }
-  return Object.fromEntries(Object.entries(columns).map(([f, names]) => [f, clean(cells[find(names)])]))
+  const find = names => headers.findIndex(h => names.some(n => h.toLowerCase() === n.toLowerCase()))
+  return Object.fromEntries(Object.entries(columns).map(([f, names]) => [f, clean(cells[find(names)]).replace(/^-+$/, '')]))
 }
 
-const readTable = table => table.evaluate(t => ({
-  headers: [...t.querySelectorAll('thead th, tr:first-child th')].map(h => h.innerText.replace(/\s+/g, ' ').trim()),
-  rows: [...t.querySelectorAll('tbody tr')].filter(r => r.querySelector('td')).map(r => [...r.children].map(c => c.innerText)),
-}))
-
-// Reads "Label: value" pairs, with the value on the same line or the next one. Button text is never a value.
-export function readLabels(text, labels, buttons = []) {
-  const all = [...Object.values(labels).flat(), ...buttons.map(clean)].map(l => l.toLowerCase())
-  const lines = text.split(/[\n\t]+/).map(clean).filter(Boolean)
-  const isLabel = s => all.includes(s.toLowerCase().replace(/\s*:.*$/, ''))
-  const out = {}
-  for (const [field, names] of Object.entries(labels)) {
-    for (const name of names) {
-      const i = lines.findIndex(l => l.toLowerCase().replace(/\s*:.*$/, '') === name.toLowerCase())
-      if (i < 0) continue
-      const same = lines[i].includes(':') ? clean(lines[i].slice(lines[i].indexOf(':') + 1)) : ''
-      const next = lines[i + 1]
-      out[field] = same || (next && !isLabel(next) ? next.replace(/^:\s*/, '') : '')
-      break
-    }
-  }
-  return out
+// Tables hold other tables here (a group's items), so only a table's own rows count.
+const readTable = async (table, columns) => {
+  const { headers, rows } = await table.evaluate(t => ({
+    headers: [...t.rows[0].cells].map(h => h.innerText.replace(/\s+/g, ' ').trim()),
+    rows: [...t.tBodies].flatMap(b => [...b.rows]).filter(r => r.querySelector(':scope > td') && !r.querySelector('table')).map(r => [...r.cells].map(c => c.innerText)),
+  }))
+  // A row with fewer cells is a message such as "No records found".
+  return rows.map(cells => cells.length === headers.length ? pick(headers, cells, columns) : null)
 }
+const ownRows = table => table.locator('xpath=./tbody/tr[td][not(.//table)]')
 
-export function kppp(page, cfg, { settle, checkpoint }) {
+export function kppp(page, cfg, { settle, checkpoint, note }) {
   const s = cfg.selectors
-  const loc = name => page.locator(s[name]).filter({ visible: true })
+  const visible = l => l.filter({ visible: true })
+  const loc = name => visible(page.locator(s[name]))
   const click = async target => { await target.click(); await settle() }
+  const table = name => visible(page.locator(`xpath=//table[(thead|tbody)/tr[1]/*[normalize-space(.)='${cfg.tables[name]}']]`)).first()
+  // The box that follows a label. The site's own field names are not known, but its labels are.
+  const field = name => visible(page.locator(`xpath=//text()[translate(normalize-space(.), '*:\u00a0 ', '')='${cfg.fields[name].replaceAll(' ', '')}']/following::*[self::input[not(@type='hidden')] or self::select or self::mat-select or self::ng-select][1]`)).first()
+  // The last icon in a row's last cell: the three dots, the arrow or the bidder icon.
+  const icons = row => visible(row.locator('xpath=./td[last()]').locator('button, a, i, img, svg, mat-icon, span'))
+  // The pop-up and the page below it each have a Close button, so take the first one after the table.
+  const closeAfter = t => visible(t.locator("xpath=following::*[self::button or self::a or self::input][normalize-space(.)='Close' or @value='Close']")).first()
 
-  async function choose(field, option) {
-    const el = loc(field).first()
-    if (await el.evaluate(e => e.tagName === 'SELECT')) await el.selectOption({ label: option })
-    else {
+  async function choose(name, option) {
+    const el = field(name)
+    if (await el.evaluate(e => e.tagName === 'SELECT')) {
+      if (await el.evaluate(e => e.selectedOptions[0]?.text.trim()) === option) return
+      await el.selectOption({ label: option })
+    } else {
       await el.click()
       await page.locator(s.dropdownOption).filter({ hasText: new RegExp(`^\\s*${option}\\s*$`, 'i') }).first().click()
     }
     await settle()
   }
 
-  async function readRows() {
-    const table = loc('resultsTable').first()
-    const { headers, rows } = await readTable(table)
-    return rows.map(cells => pick(headers, cells, cfg.resultColumns))
+  // Goes back to the search form from wherever we are.
+  async function form() {
+    if (await table('bidders').isVisible()) await click(closeAfter(table('bidders')))
+    if (await table('groups').isVisible()) await click(closeAfter(table('groups')))
+    await visible(field('status').or(page.locator(s.captchaInput))).first().waitFor({ timeout: cfg.waitMs })
+    await checkpoint()
+    await field('status').waitFor({ timeout: cfg.waitMs })
+  }
+
+  async function search(category, { name = '', number = '' }) {
+    await form()
+    await choose('category', category)
+    await choose('status', cfg.status)
+    if (!(await field('tenderName').isVisible())) await click(loc('advancedSearch').first())
+    await field('tenderNumber').fill(number)
+    await field('tenderName').fill(name)
+    await click(loc('search').first())
+    await checkpoint()
+    // Neither a table nor a message counts as no results; the run says so when it found nothing at all.
+    await visible(table('results').or(page.locator(s.noResults))).first().waitFor({ timeout: cfg.waitMs }).catch(() => {})
+  }
+  const readResults = async () => (await table('results').isVisible()) ? readTable(table('results'), cfg.resultColumns) : []
+
+  async function openBidders(row) {
+    const dots = icons(row).last()
+    await dots.hover()
+    if (!(await loc('viewBidders').count())) await click(dots)
+    if (await loc('viewBidders').count()) return click(loc('viewBidders').first())
+    // The icon has no readable name: point at each one until its tooltip appears.
+    for (let i = 0; i < await icons(row).count(); i++) {
+      await icons(row).nth(i).hover()
+      await page.waitForTimeout(500)
+      if (await loc('tooltip').count()) return click(icons(row).nth(i))
+    }
+    throw new Error('No "View Selected Bidders" icon for this tender')
   }
 
   return {
+    form,
     sessionEnded: () => loc('sessionEnded').first().isVisible(),
-    onList: () => loc('resultsTable').first().isVisible(),
     captchaVisible: () => loc('captchaInput').first().isVisible(),
 
     async answerCaptcha(text) {
@@ -82,88 +104,67 @@ export function kppp(page, cfg, { settle, checkpoint }) {
           : `${cfg.id} does not accept connections from this server (${/net::\w+/.exec(e.message)?.[0] ?? 'no answer'}).`)
       }
       await settle()
-      const search = loc('captchaInput').or(loc('statusField'))
-      await search.or(loc('liveTenders')).first().waitFor({ timeout: cfg.waitMs })
-      if (!(await search.count())) await click(loc('liveTenders').first())
-      await search.first().waitFor({ timeout: cfg.waitMs })
-      await checkpoint()
-      await loc('statusField').first().waitFor({ timeout: cfg.waitMs })
+      const ready = visible(page.locator(s.captchaInput).or(field('status')))
+      await visible(ready.or(page.locator(s.liveTenders))).first().waitFor({ timeout: cfg.waitMs })
+      if (!(await ready.count())) await click(loc('liveTenders').first())
+      await form()
     },
 
-    // Yields each page of tenders. The caller may open a tender before asking for the next page.
-    async *list(category) {
-      await choose('statusField', cfg.status)
-      await choose('categoryField', category)
-      await click(loc('search').first())
-      await checkpoint()
-      await loc('resultsTable').or(loc('noResults')).first().waitFor({ timeout: cfg.waitMs })
-      let previous = ''
-      while (await loc('resultsTable').count()) {
-        const tenders = await readRows()
+    // Yields each page of awarded tenders whose name contains the text.
+    async *list(category, name) {
+      await search(category, { name })
+      for (let previous = ''; ;) {
+        const tenders = (await readResults()).filter(Boolean)
         if (tenders.some(t => !t.tender_number)) throw new Error('Cannot read tender numbers. The portal page may have changed.')
         const signature = tenders.map(t => t.tender_number).join('|')
         if (!tenders.length || signature === previous) return
         previous = signature
         yield tenders
-        const next = loc('nextPage').first()
-        if (!(await next.count()) || !(await next.isEnabled()) || (await next.getAttribute('aria-disabled')) === 'true') return
+        const next = loc('nextPage').last()
+        if (!(await next.count())) {
+          if (tenders.length >= 10) note(`"${name}": no button for the next page was found, so only the first ${tenders.length} tenders were checked.`)
+          return
+        }
+        if (await next.evaluate(e => !!e.closest('[disabled], [aria-disabled=true], .disabled'))) return
         await click(next)
         await checkpoint()
       }
     },
 
-    async winners(tender, onWinner) {
-      const table = loc('resultsTable').first()
-      const row = table.locator('tbody tr').filter({ hasText: tender.tender_number }).first()
-      if (!(await row.count())) throw new Error('Tender is no longer on this results page')
-      await click(row.locator(s.rowMenu).first())
-      const before = page.url()
-      await click(loc('viewBidders').first())
+    // Searches by number instead of going back to the list, because the site may forget the list.
+    async winners(category, tender, onWinner) {
+      await search(category, { number: tender.tender_number })
+      const at = (await readResults()).findIndex(t => t?.tender_number === tender.tender_number)
+      if (at < 0) throw new Error('A search for its number did not find it')
+      await openBidders(ownRows(table('results')).nth(at))
       await checkpoint()
-      let listGone = false
-      try {
-        await loc('groupPanel').first().waitFor({ timeout: cfg.waitMs })
-        let count = 0
-        for (let g = 0; g < await loc('groupPanel').count(); g++) {
-          const panel = loc('groupPanel').nth(g)
-          const header = panel.locator(s.groupHeader).first()
-          if ((await header.getAttribute('aria-expanded')) !== 'true') await click(header)
-          const grp = clean(await header.innerText())
-          const tables = panel.locator('table').filter({ visible: true })
-          for (let t = 0; t < await tables.count(); t++) {
-            const { headers, rows } = await readTable(tables.nth(t))
-            const trs = tables.nth(t).locator('tbody tr').filter({ has: page.locator('td') })
-            for (let r = 0; r < rows.length; r++) {
-              const item = pick(headers, rows[r], cfg.itemColumns)
-              const links = trs.nth(r).locator(s.bidderLink)
-              const n = await links.count()
-              if (!n) throw new Error(`No bidder link for item ${item.item_code || item.item_name || r + 1}`)
-              for (let i = 0; i < n; i++) {
-                await click(links.nth(i))
-                const popup = loc('popup').last()
-                await popup.waitFor({ timeout: cfg.waitMs })
-                const winner = readLabels(await popup.innerText(), cfg.popupLabels, await popup.locator('button').allInnerTexts())
-                await click(popup.locator(s.popupClose).first())
-                await popup.waitFor({ state: 'hidden', timeout: cfg.waitMs })
-                onWinner({ ...tender, ...item, grp, ...winner })
-                count++
-              }
-            }
+      await table('groups').waitFor({ timeout: cfg.waitMs })
+      const groups = await readTable(table('groups'), cfg.groupColumns)
+      let count = 0
+      for (let g = 0; g < groups.length; g++) {
+        if (!groups[g]) continue
+        const arrow = () => icons(ownRows(table('groups')).nth(g)).last()
+        if (!(await table('items').isVisible())) await click(arrow())
+        await table('items').waitFor({ timeout: cfg.waitMs })
+        const items = await readTable(table('items'), cfg.itemColumns)
+        for (let i = 0; i < items.length; i++) {
+          if (!items[i]) continue
+          await click(icons(ownRows(table('items')).nth(i)).last())
+          await table('bidders').waitFor({ timeout: cfg.waitMs })
+          for (const winner of (await readTable(table('bidders'), cfg.bidderColumns)).filter(Boolean)) {
+            onWinner({ ...tender, ...items[i], ...groups[g], ...winner })
+            count++
           }
+          await click(closeAfter(table('bidders')))
+          await table('bidders').waitFor({ state: 'hidden', timeout: cfg.waitMs })
         }
-        if (!count) throw new Error('No bidders found on the Selected Bidders page')
-      } catch (e) {
-        listGone = await loc('sessionEnded').count() > 0
-        throw e
-      } finally {
-        // Always return to the results list so the next tender can be read, unless the session is over.
-        if (!listGone) {
-          if (await loc('popup').count()) await page.keyboard.press('Escape')
-          if (await loc('back').count()) await click(loc('back').first())
-          else if (page.url() !== before) { await page.goBack(); await settle() }
-          await loc('resultsTable').first().waitFor({ timeout: cfg.waitMs })
+        // Closed again, so the next group's items are the only ones on screen.
+        if (g < groups.length - 1) {
+          await click(arrow())
+          await table('items').waitFor({ state: 'hidden', timeout: cfg.waitMs })
         }
       }
+      if (!count) throw new Error('No bidders found on the Selected Bidders page')
     },
   }
 }

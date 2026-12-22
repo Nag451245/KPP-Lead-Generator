@@ -94,12 +94,12 @@
   </form>
   <section id="captcha" class="panel" hidden>
     <h2>Type the captcha</h2>
-    <p>This is the portal's page right now. Collection continues once the portal accepts your answer.</p>
-    <img id="shot" alt="Live picture of the portal page showing the captcha">
+    <p>The picture is KPPP's page right now. Collection continues once KPPP accepts your answer.</p>
     <form class="bar" id="captchaForm">
       <label>Captcha text <input id="captchaText" autocomplete="off" required></label>
       <button class="main">Submit captcha</button>
     </form>
+    <img id="shot" alt="Live picture of the portal page showing the captcha">
   </section>
   <p id="note" role="alert"></p>
   <div id="view"></div>
@@ -304,7 +304,9 @@ const views = {
       }), 'No drafts yet. Add company emails and fill in Settings, then select "Create drafts".')]
   },
   async History() {
-    return [table(['Started', 'Portal', 'Category', '#Found', '#New', '#Skipped', '#Failed', 'Status', 'Notes'], (await api('runs')).map(r => el('tr', {},
+    const { problem } = await api('state')
+    return [problem && el('p', {}, 'Something did not work on KPPP. ', el('a', { href: '/api/problem.html', download: 'kppp-page.html' }, 'Download the KPPP page where it happened'), ' and send it to whoever maintains this app.'),
+      table(['Started', 'Portal', 'Category', '#Found', '#New', '#Skipped', '#Failed', 'Status', 'Notes'], (await api('runs')).map(r => el('tr', {},
       td(new Date(r.started).toLocaleString('en-IN')), td(r.portal), td(r.category), td(r.found, 'num'), td(r.added, 'num'), td(r.skipped, 'num'), td(r.failed, 'num'),
       td(words(r.status)), td(el('pre', {}, r.notes)))), 'No runs yet.')]
   },
@@ -313,7 +315,7 @@ const views = {
     const fields = { campaign: 'Campaign name (each company gets one email per campaign)', customer_company: 'Your company', offer: 'What you offer: "helps suppliers with …"',
       sender_name: 'Sender name', sender_phone: 'Sender phone', sender_address: 'Sender postal address' }
     return [el('form', { className: 'grid panel', onsubmit: ev => { ev.preventDefault(); act(() => api('settings', Object.fromEntries(new FormData(ev.target))), 'Products saved. Select "Get latest awards" or "Collect from KPPP" to look for them.') } },
-      el('h2', {}, 'Your products'), el('p', { className: 'soft' }, 'KPPP collection opens only tenders whose name mentions one of these, and emails go only to their winners. Leave it empty for everything.'),
+      el('h2', {}, 'Your products'), el('p', { className: 'soft' }, 'KPPP is searched for each of these words in the tender name, and emails go only to their winners. Leave it empty for everything.'),
       el('label', {}, 'Words to look for, separated by commas', el('input', { name: 'products', value: s.products ?? '' })), el('div', {}, el('button', { className: 'main' }, 'Save products'))),
     el('form', { className: 'grid panel', onsubmit: ev => { ev.preventDefault(); act(() => api('settings', Object.fromEntries(new FormData(ev.target))), 'Settings saved.') } },
       el('h2', {}, 'Email details'), Object.entries(fields).map(([name, label]) => el('label', {}, label, el('input', { name, value: s[name] ?? '', required: true }))),

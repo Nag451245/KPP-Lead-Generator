@@ -13,7 +13,7 @@ A future desktop app belongs in its own folder beside this one.
 | Covers | Bengaluru government bodies | All of Karnataka |
 | Bid amounts, items, bid numbers | No | Yes |
 
-**Products.** Under Settings, list the words you look for, such as `desktop, laptop, keyboard`. KPPP collection opens only tenders whose name mentions one, and email drafts go only to their winners.
+**Products.** Under Settings, list the words you look for, such as `desktop, laptop, keyboard`. KPPP is searched for each word in the tender name (Advanced Search), under Goods with status Awarded, and email drafts go only to their winners.
 A tender with a general name, such as "Office items", is missed even if it includes laptops. The open dataset has very few electronics awards (about 3 a year).
 
 When KPPP details arrive for a tender that came from the open dataset, they replace the short version.
@@ -99,15 +99,17 @@ curl.exe -u nag:PASSWORD "https://YOUR-APP.onrender.com/api/awards?limit=100"
 
 Each tender is saved as soon as it is read. If the portal logs the app out, it opens a new session, asks a person for the new captcha,
 searches again and continues with the tenders not yet read. Finished tenders are never read twice, even after a restart.
-If three sessions in a row end before one tender can be read, the run stops.
+If three sessions in a row end before anything can be read, the run stops.
 
 ## First run on the real portal
 
-The KPPP reader has only been run against a mock portal, because KPPP could not be reached from the PC it was built on.
-Expect to adjust `portals/kppp.json`, which holds every page label and position:
+The KPPP reader was built from screenshots and tested on a mock portal, because KPPP could not be reached from the PC it was built on.
+If something does not match, **History** offers the KPPP page where it happened as a download. Use it to correct `portals/kppp.json`:
 
-- `selectors`: where buttons, fields, tables and pop-ups are, and the wording of the "session expired" message
-- `resultColumns`, `itemColumns`, `popupLabels`: the portal's wording for each piece of data
+- `fields`, `tables`: the label next to each box, and a column that identifies each table
+- `selectors`: buttons and icons, and the wording of the "session expired" message
+- `resultColumns`, `groupColumns`, `itemColumns`, `bidderColumns`: the portal's column names
+- `categories`: `Goods` only; `Works` and `Services` can be added
 - `windowDays`: how far back closing dates are rechecked
 - `pauseMs`: the pause after each click
 
