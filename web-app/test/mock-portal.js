@@ -2,7 +2,7 @@
 // Tables, page numbers and pop-ups follow KPPP's published page templates (web archive, November 2024).
 import http from 'node:http'
 
-const client = ({ closing, old, published, ancient, limit, notice, named, many, slow, busy }) => {
+const client = ({ closing, old, published, ancient, limit, notice, named, many, slow }) => {
   const app = document.getElementById('app'), $ = s => document.querySelector(s)
   const dept = 'Rural Development and Panchayat Raj Department'
   const T = (n, name, cat, close = closing, pub = published, est = '---') => ({ n, name, cat, close, pub, est })
@@ -33,7 +33,6 @@ const client = ({ closing, old, published, ancient, limit, notice, named, many, 
       <div><label>Status<span>*</span></label><select id=status><option>-- Select --</option><option>Published</option><option>Awarded</option></select></div></fieldset>
       <p>Advanced Search</p><i class=ic id=showAdvancedSearch title="Show Advanced Search" onclick="adv.hidden = false; this.remove()"></i><div id=adv hidden><label>Tender Name <i class=ic></i></label><input id=nam><label>Sub-Category</label><input></div>
       <button>Close</button><button>Clear</button><button onclick="find()"><span>Search</span></button><div id=out></div>` },
-    // busy: which of these requests are answered with error 503.
     // slow: the site answers later, while the old results are still on screen.
     find() { slow ? fetch('/slow').then(r => { if (r.ok) window.filter() }) : window.filter() },
     filter() { const has = (a, b) => a.toLowerCase().includes(b.toLowerCase())
@@ -54,22 +53,23 @@ const client = ({ closing, old, published, ancient, limit, notice, named, many, 
           table(['S.No', 'Item Code', 'Name', 'Specification', 'Unit', 'Quantity', 'Estimate Price', 'View Selected Bidder'], items.map(([code, name, b], k) => row([k + 1, code, name, 'As per annexure', '1 EACH', 2, 1, icon('Show Selected Bidder', `pop('${b}')`)], 'x')).join(''), 'x') + '</td></tr>').join(''), 'x')) +
         '<div id=pop></div><button onclick="searchForm()">Close</button>' },
     // slow: the pop-up opens with the previous item's winner, like KPPP's.
-    pop(b) { const draw = b => { $('#pop').innerHTML = '<div class=modal><i class=ic></i><h4>Details of Selected Bid</h4>' + bidTable(b) + '<button onclick="this.parentNode.remove()">Close</button></div>' }
-      draw(slow ? shown : b); shown = b
-      if (slow) fetch('/pop').then(() => draw(b)) },
+    pop(b) { const draw = b => { $('#pop').innerHTML = '<div class=modal><i class=ic></i><h4>Details of Selected Bid</h4>' + (b && bidTable(b)) + '<button onclick="this.parentNode.remove()">Close</button></div>' }
+      draw(slow ? shown : b)
+      if (slow) fetch('/pop').then(r => { if (r.ok) draw(shown = b) }) },
   })
   gate()
 }
 
 // limit: how many tenders one session may open. notice: whether the portal says so when it ends the session.
 // named: whether icons carry their name, or only show it in a tooltip.
+// busy, popBusy: which searches and which bidder pop-ups are answered with error 503.
 // many: extra tenders, for paging and reading several at once.
-export function startMock(port = 0, { limit = 1000, notice = true, named = true, many = 0, slow = false, busy = [] } = {}) {
+export function startMock(port = 0, { limit = 1000, notice = true, named = true, many = 0, slow = false, busy = [], popBusy = [] } = {}) {
   const d = days => new Date(Date.now() + days * 86400000).toLocaleDateString('en-GB').replaceAll('/', '-')
   const html = `<!doctype html><title>Mock portal</title><style>.sr{position:absolute;width:1px;overflow:hidden;clip:rect(0,0,0,0)}.pagination-next a::after{content:'»'}.ic{display:inline-block;width:16px;height:16px;background:#7526b0}[hidden]{display:none!important}.modal{position:fixed;inset:40px;background:#fff}</style><div id=app></div><div id=tip></div>
-    <script>(${client})(${JSON.stringify({ closing: d(-5), old: d(-100), published: d(-15), ancient: d(-400), limit, notice, named, many, slow, busy })})</script>`
-  let status = 200, asked = 0
-  const server = http.createServer((req, res) => req.url === '/pop' ? setTimeout(() => res.end(), 600) : req.url === '/slow' ? setTimeout(() => res.writeHead(busy.includes(++asked) ? 503 : 200).end(), 600) : res.writeHead(status, { 'content-type': 'text/html; charset=utf-8' }).end(html))
+    <script>(${client})(${JSON.stringify({ closing: d(-5), old: d(-100), published: d(-15), ancient: d(-400), limit, notice, named, many, slow })})</script>`
+  let status = 200, asked = 0, popped = 0
+  const server = http.createServer((req, res) => req.url === '/pop' ? setTimeout(() => res.writeHead(popBusy.includes(++popped) ? 503 : 200).end(), 600) : req.url === '/slow' ? setTimeout(() => res.writeHead(busy.includes(++asked) ? 503 : 200).end(), 600) : res.writeHead(status, { 'content-type': 'text/html; charset=utf-8' }).end(html))
   return new Promise(ok => server.listen(port, '127.0.0.1', () => ok({
     url: `http://127.0.0.1:${server.address().port}/`, refuse: code => { status = code }, close: () => server.close() })))
 }

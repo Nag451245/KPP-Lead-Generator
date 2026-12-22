@@ -244,7 +244,11 @@ async function readWinners(tender) {
       const row = ownRows(table('items'))[i], item = pick(table('items'), row, cfg.itemColumns)
       const { dataset } = document.documentElement
       delete dataset.leadsStatus
-      await click(icons('items', row).at(-1), 'bidder icon for the item')
+      // After a break the same icon asks KPPP again, so the items already read are kept.
+      for (let done = false; !done;) {
+        try { await click(icons('items', ownRows(table('items'))[i]).at(-1), `bidder icon for item ${i + 1}`); done = true } catch (e) { if (!(e instanceof Busy)) throw e; await takeBreak(e) }
+      }
+      run.busy = 0
       // Until KPPP answers, the pop-up shows the previous item's winner.
       if (Number(dataset.leadsOpen) > 0 || Number(dataset.leadsStatus) >= 400) throw new Error('KPPP did not send the bidders of an item')
       await waitFor(() => rows('bidders').length, 'The bidder pop-up')
