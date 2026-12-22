@@ -165,6 +165,9 @@ test('emails: one per company, only after approval, never to an opted-out addres
   assert.deepEqual(await approveAndSend(db, mailer, ids, 'Nag'), { sent: 1, failed: 0, skipped: 1 })
   assert.deepEqual(await approveAndSend(db, mailer, ids, 'Nag'), { sent: 0, failed: 0, skipped: 2 })
   assert.deepEqual(sent.map(m => m.to), ['a@example.com'])
+  assert.equal(listCompanies(db).find(c => c.id === 1).stage, 'contacted')
+  db.exec("UPDATE companies SET stage = 'closed' WHERE id = 1; UPDATE settings SET value = 'next' WHERE key = 'campaign'")
+  assert.equal(createDrafts(db), 0)
 })
 
 test('server refuses other hosts and non-JSON posts, and protects blocked companies', async t => {
@@ -184,6 +187,10 @@ test('server refuses other hosts and non-JSON posts, and protects blocked compan
   assert.equal((await post({ path: 'company', id: 1, phone: 'call me', email_source: 'site' })).status, 400)
   assert.equal((await post({ path: 'company', id: 1, phone: '+91 80 1234567', address: 'Hubballi', email_source: 'site' })).status, 200)
   assert.deepEqual([listCompanies(db)[0].email, listCompanies(db)[0].phone, listCompanies(db)[0].address], [null, '+91 80 1234567', 'Hubballi'])
+  assert.equal((await post({ path: 'stage', id: 1, stage: 'won' })).status, 400)
+  assert.equal((await post({ path: 'stage', id: 1, stage: 'interested' })).status, 200)
+  assert.equal((await post({ path: 'company', id: 1, phone: '080 1234567', email_source: 'site', notes: 'Call Monday' })).status, 200)
+  assert.deepEqual([listCompanies(db)[0].stage, listCompanies(db)[0].notes], ['interested', 'Call Monday'])
   assert.equal((await post({ path: 'block', id: 1, status: 'opted_out' })).status, 200)
   assert.equal((await post({ path: 'company', id: 1, email: 'c@example.com', email_source: 'site' })).status, 400)
 })

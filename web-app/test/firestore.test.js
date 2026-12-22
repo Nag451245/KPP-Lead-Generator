@@ -16,7 +16,9 @@ async function fakeFirestore(t) {
     if (fake.down) return reply(429, {})
     if (req.headers.authorization !== 'Bearer t') return reply(401, {})
     if (path.endsWith(':commit')) {
-      for (const w of JSON.parse(body).writes) w.delete ? docs.delete(w.delete) : docs.set(w.update.name, w.update)
+      const { writes } = JSON.parse(body)
+      if (writes.some(w => w.currentDocument?.exists && !docs.has(w.update.name))) return reply(404, {})
+      for (const w of writes) w.delete ? docs.delete(w.delete) : docs.set(w.update.name, w.update)
       return reply(200, {})
     }
     const all = [...docs.values()].filter(d => d.name.startsWith(`${path}/`)), from = Number(url.searchParams.get('pageToken') ?? 0)
@@ -49,6 +51,18 @@ test('all data survives a restart, including edits, deletions and block marks', 
   assert.equal(b.db.prepare('SELECT count(*) n FROM tenders_done').get().n, 1)
   assert.equal(listRuns(b.db)[0].status, 'interrupted')
   assert.equal(saveAward(b.db, award(1)), false)
+})
+
+test('after an update only the new copy saves, so nothing is overwritten', async t => {
+  const fake = await fakeFirestore(t), old = await fake.open()
+  saveAward(old.db, award(1))
+  await old.flush()
+  const fresh = await fake.open()
+  saveAward(old.db, award(2))
+  await assert.rejects(old.flush(), { status: 503, replaced: true })
+  saveAward(fresh.db, award(3))
+  await fresh.flush()
+  assert.deepEqual(listAwards((await fake.open()).db).map(a => a.tender_number).sort(), ['T1', 'T3'])
 })
 
 test('changes made while Firestore is down are saved later, and no email leaves unsaved', async t => {

@@ -1,7 +1,7 @@
 import http from 'node:http'
-import { findContacts } from './contacts.js'
 import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
+import { findContacts } from './contacts.js'
 import { getSettings, listAwards, listCompanies, listEmails, listRuns, now, productPattern, productWords, saveTender, siftTenders } from './db.js'
 import { REQUIRED, approveAndSend, createDrafts, isEmail } from './emails.js'
 import { workbook } from './excel.js'
@@ -57,8 +57,12 @@ export function createApp({ db, collector, mailer, password, setupCode, open = f
     return c
   }
 
+  // The extension's last sign of life. Its longest break is 8 minutes.
+  let heard = 0
+  const collecting = () => Date.now() - heard < 600000
+
   const get = {
-    '/api/state': () => ({ ...collector.state, canSend: !!mailer, saveError: saveError(), login: locked }),
+    '/api/state': () => ({ ...collector.state, collecting: collecting(), awards: db.prepare('SELECT count(*) n FROM awards').get().n, canSend: !!mailer, saveError: saveError(), login: locked }),
     '/api/awards': url => {
       const limit = Number(url.searchParams.get('limit') ?? SCREEN_LIMIT)
       if (!Number.isInteger(limit) || limit < 1) throw new Error('limit must be a whole number above 0')
@@ -86,20 +90,27 @@ export function createApp({ db, collector, mailer, password, setupCode, open = f
       if (any && !source) throw new Error('Enter where the contact details came from')
       db.prepare('UPDATE companies SET email = ?, phone = ?, website = ?, address = ?, email_source = ?, verified_on = ? WHERE id = ?')
         .run(email, phone, website, address, any ? source : null, any ? now().slice(0, 10) : null, c.id)
+      if ('notes' in b) db.prepare('UPDATE companies SET notes = ? WHERE id = ?').run(String(b.notes ?? '').trim() || null, c.id)
       // A draft must never go to an address that was since corrected or removed.
       db.prepare("DELETE FROM emails WHERE company_id = ? AND status IN ('draft','failed') AND to_email IS NOT ?").run(c.id, email)
+    },
+    '/api/stage': b => {
+      if (![null, 'contacted', 'interested', 'closed'].includes(b.stage)) throw new Error('Unknown stage')
+      db.prepare('UPDATE companies SET stage = ? WHERE id = ?').run(b.stage, activeCompany(b.id).id)
     },
     '/api/block': b => {
       if (!['opted_out', 'bounced'].includes(b.status)) throw new Error('Unknown status')
       db.prepare('UPDATE companies SET status = ? WHERE id = ?').run(b.status, activeCompany(b.id).id)
     },
-    '/api/kppp/sift': b => siftTenders(db, kppp, b.tenders),
+    '/api/kppp/sift': b => { heard = Date.now(); return siftTenders(db, kppp, b.tenders) },
     '/api/kppp/save': b => {
       if (!kppp.categories.includes(b.category)) throw new Error('Unknown category')
+      heard = Date.now()
       return { added: saveTender(db, kppp, b.category, b.tender, b.winners) }
     },
     '/api/kppp/finish': b => {
       if (!['finished', 'stopped', 'failed'].includes(b.status)) throw new Error('Unknown status')
+      heard = 0
       const n = k => Math.max(0, Math.trunc(Number(b[k])) || 0)
       db.prepare('INSERT INTO runs (started, portal, category, found, added, skipped, failed, status, notes) VALUES (?,?,?,?,?,?,?,?,?)')
         .run(now(), kppp.id, 'Chrome extension', n('found'), n('added'), n('skipped'), n('failed'), b.status, String(b.notes ?? '').slice(0, 5000))
@@ -118,7 +129,7 @@ export function createApp({ db, collector, mailer, password, setupCode, open = f
       res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', ...headers }).end(body)
     const json = (status, value) => send(status, 'application/json', JSON.stringify(value ?? {}))
     try {
-      if (req.url === '/healthz') return json(200, { ok: true })
+      if (req.url === '/healthz') return json(200, { ok: true, collecting: collecting() })
       const url = new URL(req.url, 'http://localhost')
       // The page itself holds no data, so it may be read by anyone. Everything else needs the login.
       if (req.method === 'GET' && url.pathname === '/' && locked) return send(200, 'text/html; charset=utf-8', readFileSync(PAGE))
@@ -168,7 +179,7 @@ export function createApp({ db, collector, mailer, password, setupCode, open = f
       }
       json(404, { error: 'Not found' })
     } catch (e) {
-      json(400, { error: e.message.split('\n')[0] })
+      json(e.status ?? 400, { error: e.message.split('\n')[0] })
     }
   })
 }

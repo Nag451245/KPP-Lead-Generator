@@ -26,7 +26,7 @@ export function createDrafts(db) {
   const due = db.prepare(`
     SELECT c.*, a.tender_number, a.tender_name, a.entity, a.portal FROM companies c
     JOIN awards a ON a.id = (SELECT max(id) FROM awards WHERE company_id = c.id AND is_product(tender_name || ' ' || item_name, ?))
-    WHERE c.status = 'active' AND c.email IS NOT NULL
+    WHERE c.status = 'active' AND c.email IS NOT NULL AND c.stage IS NOT 'closed'
       AND NOT EXISTS (SELECT 1 FROM emails e WHERE e.campaign = ? AND (e.company_id = c.id OR lower(e.to_email) = lower(c.email)))`).all(s.products, s.campaign)
   const seen = new Set()
   for (const c of due) {
@@ -69,6 +69,7 @@ export async function approveAndSend(db, mailer, ids, approvedBy, persist = asyn
       await persist()
       await mailer.send({ to: e.to_email, subject: e.subject, text: e.body })
       finish('sent', 'Accepted by mail server')
+      db.prepare("UPDATE companies SET stage = 'contacted' WHERE id = ? AND stage IS NULL").run(e.company_id)
       result.sent++
     } catch (err) {
       finish('failed', err.message)

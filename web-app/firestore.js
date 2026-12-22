@@ -2,7 +2,7 @@
 // SQLite copy: everything is loaded once at the start, and each changed row is written back.
 // Uses Google's REST API with a service-account key (it bypasses the Firestore rules, so keep it secret),
 // or on Google Cloud with the identity the service runs as, which needs no key.
-import { createSign } from 'node:crypto'
+import { createSign, randomUUID } from 'node:crypto'
 import { recover } from './db.js'
 
 // Companies first: awards and emails refer to them.
@@ -50,15 +50,19 @@ const signIn = key => keepToken(async () => {
 })
 
 // Fills the empty database from Firestore, then returns flush(), which saves every row changed since the last call.
-// shortcut: one running copy at a time, since row ids are counted here. Two copies need ids made by Firestore.
+// Row ids are counted here, so only the copy that started last may save. During an update two copies run for a moment:
+// the new one removes the old one's mark in one step before it loads, and each save requires the mark to exist.
 // shortcut: each start reads every row, and the free plan allows 50,000 reads a day. Past about 5,000 rows, load only recent ones.
 export async function connect(db, key, { api = 'https://firestore.googleapis.com/v1', getToken = signIn(key) } = {}) {
   const root = `projects/${key.project_id}/databases/(default)/documents`
   const call = async (path, options) => {
     const res = await fetch(`${api}/${root}${path}`, { ...options, headers: { authorization: `Bearer ${await getToken()}`, 'content-type': 'application/json' }, signal: AbortSignal.timeout(30000) })
-    if (!res.ok) throw new Error(`Firestore answered with error ${res.status}${res.status === 429 ? ': the free daily limit may be used up' : ''}`)
+    if (!res.ok) throw Object.assign(new Error(`Firestore answered with error ${res.status}${res.status === 429 ? ': the free daily limit may be used up' : ''}`), { status: res.status })
     return res.json()
   }
+
+  const mark = `${root}/owner/${randomUUID()}`, { documents: others = [] } = await call('/owner?pageSize=300')
+  await call(':commit', { method: 'POST', body: JSON.stringify({ writes: [...others.map(d => ({ delete: d.name })), { update: { name: mark, fields: {} } }] }) })
 
   for (const table of TABLES) {
     for (let page = ''; page !== undefined;) {
@@ -88,9 +92,11 @@ export async function connect(db, key, { api = 'https://firestore.googleapis.com
         const row = db.prepare(`SELECT * FROM ${table} WHERE rowid = ?`).get(Number(id))
         return row ? { update: { name, fields: Object.fromEntries(Object.entries(row).map(([k, v]) => [k, encode(v)])) } } : { delete: name }
       })
+      writes.push({ update: { name: mark, fields: {} }, currentDocument: { exists: true } })
       try { await call(':commit', { method: 'POST', body: JSON.stringify({ writes }) }) } catch (e) {
         for (const path of work) dirty.add(path) // tried again at the next flush
-        throw new Error(`Not saved to Firebase yet. ${e.message}. The app will keep trying.`)
+        const replaced = [400, 404, 409].includes(e.status)
+        throw Object.assign(new Error(replaced ? 'The app is being updated. Try again in a minute.' : `Not saved to Firebase yet. ${e.message}. The app will keep trying.`), { status: 503, replaced })
       }
       work.splice(0, BATCH)
     }

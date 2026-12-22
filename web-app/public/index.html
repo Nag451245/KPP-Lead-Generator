@@ -50,21 +50,31 @@
   pre { white-space: pre-wrap; font: inherit; margin: 8px 0 0; max-width: 70ch }
   form.grid { display: grid; gap: 14px; max-width: 560px }
   #login { max-width: 380px; margin: 9vh auto }
-  /* The award wall: one column a week, one square an award. */
-  .wall { display: grid; grid-template-columns: repeat(13, minmax(66px, 1fr)); gap: 6px; overflow-x: auto; padding: 4px }
-  .week { display: flex; flex-direction: column; justify-content: flex-end; min-height: 170px; padding: 6px 4px; border: 0; background: none; text-align: center; border-radius: 5px; font-size: 14px }
-  .week:hover { background: var(--track) }
-  .stack { display: flex; flex-wrap: wrap-reverse; gap: 2px; width: 58px; margin: 4px auto 6px } .stack i { width: 10px; height: 10px; border-radius: 2px; background: var(--mark) }
-  .week:first-child, .week { color: var(--soft) } .week b { color: var(--ink); font-size: 16px }
-  .bars { list-style: none; margin: 10px 0 0; padding: 0 }
-  .bars button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 12px; width: 100%; border: 0; background: none; padding: 7px 4px; text-align: left; white-space: normal }
-  .bars button:hover { background: var(--track) }
-  .bars .rail { grid-column: 1 / -1; height: 8px } .bars .rail i { display: block; height: 8px; min-width: 3px; border-radius: 0 4px 4px 0; background: var(--mark) }
-  .todo { list-style: none; margin: 10px 0 0; padding: 0 } .todo li { display: flex; gap: 14px; align-items: center; justify-content: space-between; padding: 9px 0; border-bottom: 1px solid var(--line) }
+  /* Leads: the list on the left, the selected company on the right. */
+  .lanes { display: flex; gap: 8px; overflow-x: auto; padding: 3px; margin: 0 -3px 14px }
+  .lanes button { border-radius: 20px } .lanes b { font-weight: 650; font-variant-numeric: tabular-nums; margin-left: 5px }
+  [aria-pressed=true] { background: var(--main); border-color: var(--main); color: var(--on-main) }
+  .leads { display: grid; grid-template-columns: minmax(300px, 5fr) 8fr; gap: 24px; align-items: start }
+  .leads ul { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 5px }
+  .leads li + li { border-top: 1px solid var(--line) }
+  .leads li button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; width: 100%; border: 0; border-radius: 4px; background: none; text-align: left; white-space: normal; padding: 11px 14px }
+  .leads li button:hover { background: var(--track) } .leads li button[aria-current] { background: var(--track); box-shadow: inset 4px 0 var(--mark) }
+  .leads li b { font-weight: 600 } .leads li button :nth-child(even) { text-align: right }
+  .lead h2 { font-size: 24px } .lead h3 { font-size: 16px; font-weight: 650; margin: 24px 0 8px } .lead .back { display: none; margin-bottom: 14px }
+  .stages { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 }
+  .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 12px 16px; margin: 10px 0 14px } .two .all { grid-column: 1 / -1 }
+  textarea { font: inherit; font-size: 16px; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 5px; padding: 7px 10px; width: 100%; min-height: 76px; resize: vertical }
   .figures { display: flex; flex-wrap: wrap; gap: 8px 40px; margin: 14px 0 30px } .figures div { display: flex; flex-direction: column-reverse } .figures dd { margin: 0; font-size: 26px; font-weight: 650; line-height: 1.25 } .figures dt { color: var(--soft) }
   .actions { display: contents }
   [hidden] { display: none !important }
-  @media (max-width: 640px) { .wrap { padding: 0 16px } h1 { flex-basis: 100%; font-size: 23px } .bar label { max-width: none; flex-basis: 45% } }
+  @media (max-width: 860px) { .leads { grid-template-columns: minmax(0, 1fr) } .leads:not(.open) .lead, .leads.open .list, .lanes.open, .bar.open { display: none } .lead .back { display: inline-block } }
+  @media (max-width: 640px) {
+    .wrap { padding: 0 16px } h1 { flex-basis: 100%; font-size: 23px } .bar label { max-width: none; flex-basis: 45% } nav button { padding: 9px 11px }
+    /* A row becomes a card, with each value beside its heading. */
+    thead { display: none } table, tbody, tr, td { display: block } tr { padding: 10px 14px; border-bottom: 1px solid var(--line) } tr:last-child { border: 0 }
+    td { display: grid; grid-template-columns: 108px minmax(0, 1fr); gap: 10px; padding: 4px 0; border: 0; overflow-wrap: anywhere } td.num { text-align: left; white-space: normal } td:empty { display: none }
+    td::before { content: attr(data-label); color: var(--soft); font-size: 14px } td[data-label=""] { display: block }
+  }
   @media print {
     :root { color-scheme: light; --bg: #fff } .top, .bar, #note, .screen { display: none !important } main.wrap { max-width: none; padding: 0 }
     .scroll { overflow: visible; border: 0 } table { font-size: 11px } tr, .bars li { break-inside: avoid } * { print-color-adjust: exact }
@@ -154,6 +164,7 @@ const td = (content, className = '') => el('td', { className }, content ?? '')
 const two = (first, second) => el('div', {}, first, second && el('div', { className: 'soft' }, second))
 function table(heads, rows, empty) {
   if (!rows.length) return el('div', { className: 'scroll empty' }, empty)
+  for (const row of rows) [...row.cells].forEach((cell, i) => { cell.dataset.label = heads[i].replace('#', '') })
   return el('div', { className: 'scroll' }, el('table', {},
     el('thead', {}, el('tr', {}, heads.map(h => el('th', { scope: 'col', className: h.startsWith('#') ? 'num' : '' }, h.replace('#', ''))))),
     el('tbody', {}, rows)))
@@ -163,18 +174,15 @@ function table(heads, rows, empty) {
 const tally = (rows, key) => Object.entries(rows.reduce((t, r) => { const k = key(r) || 'Not given'; t[k] = (t[k] ?? 0) + 1; return t }, {})).sort((a, b) => b[1] - a[1])
 // An estimate belongs to the whole tender, so count it once however many winners it has.
 const estimate = rows => [...new Map(rows.map(r => [r.tender_number, r.est_value ?? 0])).values()].reduce((a, b) => a + b, 0)
-function bars(entries, open, limit = 8) {
-  const top = entries.slice(0, limit), max = top[0]?.[1]
-  return el('ul', { className: 'bars' }, top.map(([name, n]) => el('li', {}, el('button', { onclick: () => open(name), title: `${name}: ${count(n)}` },
-    el('span', {}, name), el('span', { className: 'num' }, count(n)), el('span', { className: 'rail' }, el('i', { style: { width: `${100 * n / max}%` } }))))))
-}
+// "₹2,98,800.00" or "298800" as ₹2,98,800. Anything unreadable stays as KPPP wrote it.
+const bid = text => { const n = parseFloat(/\d[\d,]*(\.\d+)?/.exec(text)?.[0].replaceAll(',', '')); return n ? `₹${count(Math.round(n))}` : text }
+const plural = (n, one) => `${count(n)} ${one}${n === 1 ? '' : 's'}`
 
-// One set of filters, shared by Awards and Reports, so a click on the dashboard carries over.
+// One set of filters, shared by Awards and Reports, so a report covers what was searched.
 const F = { q: '', from: '', to: '', entity: '', category: '', products: '' }
 const PERIODS = { '': 'All dates', 7: 'Last 7 days', 30: 'Last 30 days', 90: 'Last 90 days', custom: 'Choose dates' }
 const query = () => new URLSearchParams(Object.entries(F).filter(([, v]) => v))
 const awards = filters => api(`awards?limit=100000&${filters ?? ''}`)
-function openAwards(filters) { Object.assign(F, { q: '', from: '', to: '', entity: '', category: '', products: '' }, filters); go('Awards') }
 const period = () => (!F.from && !F.to ? '' : !F.to ? [7, 30, 90].find(d => F.from === iso(d - 1)) ?? 'custom' : 'custom')
 
 // The filter row plus a results area that redraws when a filter changes.
@@ -185,7 +193,7 @@ async function filtered(draw, extra) {
     if (asked === String(query())) box.replaceChildren(...draw(rows).filter(Boolean))
   }
   const change = (key, value) => { F[key] = value; fill().catch(e => say(e.message, true)) }
-  const pick = (label, key, options) => el('label', {}, label, el('select', { onchange: e => change(key, e.target.value) },
+  const pick = (label, key, options) => options.length > 1 && el('label', {}, label, el('select', { onchange: e => change(key, e.target.value) },
     el('option', { value: '' }, 'All'), options.map(o => el('option', { value: o, selected: F[key] === o }, o))))
   const names = key => [...new Set(all.map(a => a[key]).filter(Boolean))].sort()
   const day = (label, key) => el('label', { hidden: period() !== 'custom' }, label, el('input', { type: 'date', value: F[key], onchange: e => change(key, e.target.value) }))
@@ -199,96 +207,98 @@ async function filtered(draw, extra) {
   } }, Object.entries(PERIODS).map(([v, text]) => el('option', { value: v, selected: v === String(period()) }, text))))
   await fill()
   return [el('div', { className: 'bar' }, el('label', {}, 'Search', el('input', { type: 'search', value: F.q, placeholder: 'Tender, company or place', oninput: e => change('q', e.target.value) })),
-    el('label', {}, 'Products', el('select', { onchange: e => change('products', e.target.value) }, el('option', { value: '' }, 'All products'), el('option', { value: 'mine', selected: !!F.products }, 'My products'))),
     range, from, to, pick('Department', 'entity', names('entity')), pick('Category', 'category', names('category')), extra), box]
 }
 const excel = () => el('button', { className: 'main', onclick: () => { location.href = `/awards.xlsx?${query()}` } }, 'Download Excel')
 // shortcut: the page shows 500 rows at most, add paging when people need to scroll further. Excel has them all.
 const awardTable = rows => [table(['Award date', 'Tender', 'Department', 'Item', 'Winner', 'Contact', '#Tender estimate', '#Winning bid'], rows.slice(0, 500).map(a => el('tr', {},
     td(two(date(a.award_date), !a.awarded && 'First seen'), 'day'), td(two(el('div', { className: 'clamp', title: a.tender_name }, a.tender_name), a.tender_number)), td(two(a.entity, a.category)),
-    td(a.item_name || a.item_code), td(two(a.company, a.bidder !== a.company && a.bidder)), td(contact(a)), td(a.est_value ? rupees(a.est_value) : '', 'num'), td(a.bid_amount || el('span', { className: 'soft' }, 'Not known'), 'num'))),
+    td(a.item_name || a.item_code), td(two(el('button', { className: 'link', onclick: () => openLead(a.company_id) }, a.company), a.bidder !== a.company && a.bidder)), td(contact(a)), td(a.est_value ? rupees(a.est_value) : '', 'num'), td(a.bid_amount ? bid(a.bid_amount) : el('span', { className: 'soft' }, 'Not known'), 'num'))),
   'No awards match these filters.'), rows.length > 500 && el('p', { className: 'soft' }, `Showing the newest 500 of ${count(rows.length)}. Excel has them all.`)]
 const source = () => el('p', { className: 'soft' }, 'Bengaluru awards without a winning bid come from ', el('a', { href: 'https://github.com/Vonter/blr-tenders-bids', target: '_blank', rel: 'noreferrer' }, 'blr-tenders-bids'),
   ' (ODbL). The tender estimate is the department\'s own figure.')
 // A winner's email and phone, or a way to add them.
-const contact = a => (a.email || a.phone ? two(a.email || a.phone, a.email && a.phone) : el('button', { className: 'link', onclick: () => { companyFilter.q = a.company; companyFilter.show = 'all'; go('Companies') }, aria: { label: `Add contact for ${a.company}` } }, 'Add contact'))
+const contact = a => (a.email || a.phone ? two(a.email || a.phone, a.email && a.phone) : el('button', { className: 'link', onclick: () => openLead(a.company_id), aria: { label: `Add contact for ${a.company}` } }, 'Add contact'))
+
+// What each lead needs next. The first two follow from the contact details, the others are chosen.
+const LANES = { find: 'Find contact', ready: 'Ready to contact', contacted: 'Contacted', interested: 'Interested', closed: 'Closed' }
+const lane = c => (c.status !== 'active' ? 'closed' : c.stage ?? (c.email || c.phone ? 'ready' : 'find'))
+const L = { q: '', lane: '', id: null, open: false }
+function openLead(id) { Object.assign(L, { q: '', lane: '', id, open: true }); go('Leads') }
+// Typed but not saved.
+let dirty = false
+const mayLeave = () => !dirty || confirm('Leave without saving what you typed?')
+
+function details(c, wins, back) {
+  const on = c.status === 'active'
+  const box = (key, label, more) => el('input', { value: c[key] ?? '', disabled: !on, ...more })
+  const inputs = { website: box('website'), email: box('email', '', { type: 'email' }), phone: box('phone', '', { type: 'tel' }), address: box('address'), email_source: box('email_source'), notes: el('textarea', { value: c.notes ?? '', disabled: !on }) }
+  const field = (key, label, className) => el('label', { className }, label, inputs[key])
+  const find = (text, url, words) => el('a', { href: url + encodeURIComponent(c.name + words), target: '_blank', rel: 'noreferrer' }, text)
+  // Fills only the empty boxes, and nothing is stored until Save.
+  inputs.website.onchange = () => {
+    if (!inputs.website.value.trim() || (inputs.email.value && inputs.phone.value)) return
+    say('Reading the website.')
+    api('contacts', { website: inputs.website.value }).then(f => {
+      const got = ['email', 'phone'].filter(k => f[k] && !inputs[k].value)
+      for (const k of got) inputs[k].value = f[k]
+      if (got.length && !inputs.email_source.value) inputs.email_source.value = f.source
+      say(got.length ? `Found the ${got.join(' and ')} of ${c.name}. Check and select Save.` : 'No other contact details found on that website.')
+    }).catch(e => say(`The website could not be read: ${e.message}`, true))
+  }
+  const stage = (value, label) => el('button', { type: 'button', disabled: !on, onclick: () => mayLeave() && act(() => api('stage', { id: c.id, stage: value }), `${c.name}: ${label.toLowerCase()}.`), aria: { pressed: (c.stage ?? null) === value } }, label)
+  const block = (status, label) => el('button', { className: 'link', onclick: () => confirm(`Mark ${c.name} as "${label}"? It can never be emailed again. This cannot be undone.`) && act(() => api('block', { id: c.id, status }), 'Company blocked.') }, label)
+  return [el('button', { className: 'back', onclick: back }, 'Back to the list'),
+    el('h2', {}, c.name), el('p', { className: 'soft' }, [c.contact !== c.name && c.contact, `${plural(wins.length, 'award')} for your products`].filter(Boolean).join(', ')),
+    on && (c.phone || c.email) && el('div', { className: 'stages' }, c.phone && el('a', { className: 'button main', href: `tel:${c.phone.replace(/[^+\d]/g, '')}` }, `Call ${c.phone}`), c.email && el('a', { className: 'button', href: `mailto:${encodeURIComponent(c.email)}` }, 'Write an email')),
+    on ? el('div', { className: 'stages', role: 'group', aria: { label: 'Stage' } }, stage(null, 'New'), stage('contacted', 'Contacted'), stage('interested', 'Interested'), stage('closed', 'Closed')) : el('p', {}, `${words(c.status)}: this company is never emailed.`),
+    el('form', { oninput: () => { dirty = true }, onsubmit: ev => { ev.preventDefault(); act(() => api('company', { id: c.id, ...Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value])) }), 'Saved.') } },
+      el('h3', {}, 'Contact details'),
+      el('p', { className: 'soft' }, 'KPPP does not publish these. Look the company up on ', find('Google', 'https://www.google.com/search?q=', ' Karnataka contact phone email'), ', ', find('Google Maps', 'https://www.google.com/maps/search/?api=1&query=', ' Karnataka'), ' or ', find('IndiaMART', 'https://dir.indiamart.com/search.mp?ss=', ''),
+        '. If you paste its website, the app looks there for an email and phone number. Check that it is the same company.'),
+      el('div', { className: 'two' }, field('website', 'Website'), field('email_source', 'Where the details came from'), field('phone', 'Phone'), field('email', 'Email'), field('address', 'Address', 'all'), field('notes', 'Notes', 'all')),
+      on && el('button', { className: 'main' }, 'Save')),
+    el('h3', {}, 'What they won'),
+    table(['Award date', 'Item', 'Department', '#Winning bid'], wins.map(a => el('tr', {}, td(two(date(a.award_date), !a.awarded && 'First seen'), 'day'), td(two(`${a.item_name || a.item_code}${a.quantity ? `, quantity ${a.quantity}` : ''}`, el('span', {}, a.tender_name, el('br'), a.tender_number))),
+      td(two(a.entity, a.location)), td(a.bid_amount ? bid(a.bid_amount) : 'Not known', 'num'))), 'No awards are stored for this company.'),
+    on && el('p', { className: 'soft', style: { margin: '20px 0 0' } }, 'They asked not to be contacted, or the email came back? ', block('opted_out', 'Opted out'), ' ', block('bounced', 'Bounced'))]
+}
 
 let canSend = false
 const views = {
-  async Dashboard() {
-    const [all, companies, emails, mine, settings] = await Promise.all([awards(), api('companies'), api('emails'), awards('products=mine'), api('settings')])
-    if (!all.length) return [el('div', { className: 'panel empty' }, 'No awards yet. Select "Collect from KPPP" to get some.')]
-    const weeks = Array.from({ length: 13 }, (_, i) => ({ from: iso((12 - i) * 7 + 6), to: iso((12 - i) * 7), rows: [] }))
-    for (const a of all) weeks.find(w => a.award_date >= w.from && a.award_date <= w.to)?.rows.push(a)
-    const recent = weeks.flatMap(w => w.rows), per = Math.max(1, Math.ceil(Math.max(...weeks.map(w => w.rows.length)) / 60)), week = weeks[12]
-    const since = { from: weeks[0].from }
-    const short = s => new Date(`${s}T00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
-    const todo = companies.filter(c => c.status === 'active' && !c.email && c.product_awards).sort((a, b) => b.product_awards - a.product_awards)
-    const sent = s => emails.filter(e => e.status === s).length
-    return [el('section', { style: { marginBottom: '28px' } }, el('h2', {}, `${count(mine.length)} award${mine.length === 1 ? '' : 's'} for your products`),
-        el('p', { className: 'soft' }, `Looking for: ${settings.products || 'everything'}. `, el('button', { className: 'link', onclick: () => go('Settings') }, 'Change products')),
-        table(['Award date', 'Tender', 'Department', 'Winner', '#Tender estimate'], mine.slice(0, 5).map(a => el('tr', {}, td(date(a.award_date), 'day'), td(two(el('div', { className: 'clamp' }, a.tender_name), a.tender_number)), td(a.entity),
-          td(two(a.company, a.bidder !== a.company && a.bidder)), td(a.est_value ? rupees(a.est_value) : '', 'num'))), 'None yet. Select "Collect from KPPP" to search all of Karnataka.'),
-        mine.length > 5 && el('p', { style: { marginTop: '10px' } }, el('button', { className: 'link', onclick: () => openAwards({ products: 'mine' }) }, `See all ${count(mine.length)}`))),
-      el('section', { className: 'panel' },
-        el('h2', {}, `All products: ${count(recent.length)} awards in 13 weeks, ${count(week.rows.length)} in the last 7 days`),
-        el('p', { className: 'soft' }, `Each square is ${per === 1 ? 'one award' : `about ${per} awards`}. Select a week to see its awards.`),
-        el('div', { className: 'wall' }, weeks.map(w => el('button', { className: 'week', title: `${short(w.from)} to ${short(w.to)}: ${tally(w.rows, r => r.entity).slice(0, 3).map(([k, n]) => `${k} ${n}`).join(', ') || 'no awards'}`,
-          aria: { label: `${w.rows.length} awards, ${short(w.from)} to ${short(w.to)}` }, onclick: () => openAwards({ from: w.from, to: w.to }) },
-          el('b', {}, String(w.rows.length)), el('span', { className: 'stack' }, Array.from({ length: Math.ceil(w.rows.length / per) }, () => el('i'))), short(w.from))))),
-      el('div', { className: 'split' },
-        el('section', {}, el('h2', {}, 'Find an email for these winners'), el('p', { className: 'soft' }, todo.length ? `${count(todo.length)} winners for your products have no email address yet.` : 'Every winner for your products has an email address, or there are none yet.'),
-          el('ul', { className: 'todo' }, todo.slice(0, 6).map(c => el('li', {}, two(c.name, `${c.product_awards} award${c.product_awards === 1 ? '' : 's'} for your products`), el('button', { onclick: () => { companyFilter.q = c.name; companyFilter.show = 'all'; go('Companies') }, aria: { label: `Add email for ${c.name}` } }, 'Add email'))))),
-        el('section', {}, el('h2', {}, 'Departments awarding most'), el('p', { className: 'soft' }, 'Awards in the last 13 weeks'), bars(tally(recent, r => r.entity), entity => openAwards({ ...since, entity }), 6))),
-      el('div', { className: 'split' },
-        el('section', {}, el('h2', {}, 'Top winning companies'), el('p', { className: 'soft' }, 'Awards in the last 13 weeks'), bars(tally(recent, r => r.company), q => openAwards({ ...since, q }), 6)),
-        el('section', {}, el('h2', {}, 'Categories'), el('p', { className: 'soft' }, 'Awards in the last 13 weeks'), bars(tally(recent, r => r.category), category => openAwards({ ...since, category })),
-          el('h2', { style: { marginTop: '28px' } }, 'Emails'), el('p', {}, `${sent('draft')} waiting for approval, ${sent('sent')} sent, ${companies.filter(c => c.status === 'opted_out').length} companies opted out. `,
-            el('button', { className: 'link', onclick: () => go('Emails') }, 'Open emails')))),
-      source()]
-  },
-  async Awards() {
-    return [...await filtered(rows => [el('p', {}, `${count(rows.length)} award${rows.length === 1 ? '' : 's'}`), ...awardTable(rows)], excel()), source()]
-  },
-  async Companies() {
-    const all = await api('companies'), box = el('div')
-    const kinds = { all: 'All', missing: 'No email yet', ready: 'Has an email', blocked: 'Blocked' }
-    const kind = c => (c.status !== 'active' ? 'blocked' : c.email ? 'ready' : 'missing')
-    const fill = () => {
-      const q = companyFilter.q.toLowerCase(), rows = all.filter(c => (companyFilter.show === 'all' || kind(c) === companyFilter.show) && `${c.name} ${c.contact ?? ''}`.toLowerCase().includes(q))
-      box.replaceChildren(el('p', {}, `${count(rows.length)} of ${count(all.length)} companies`), table(['Company', '#Awards', 'Email and phone', 'Website and address', 'Where it came from', ''], rows.slice(0, 300).map(row), 'No companies match.'),
-        rows.length > 300 ? el('p', { className: 'soft' }, 'Showing the first 300. Search to narrow the list.') : '')
+  async Leads() {
+    const [companies, awards_] = await Promise.all([api('companies'), awards()])
+    const wins = Map.groupBy(awards_, a => a.company_id)
+    // Newest win first. Companies kept only for their contact details come last.
+    const all = companies.sort((a, b) => (wins.get(b.id)?.[0].award_date ?? '').localeCompare(wins.get(a.id)?.[0].award_date ?? '') || b.id - a.id)
+    if (!all.length) return [el('div', { className: 'panel empty' }, 'No winners yet. Select "Collect from KPPP" to find some.')]
+    const lanes = el('div', { className: 'lanes', role: 'group', aria: { label: 'Show' } }), list = el('div', { className: 'list' }), lead = el('section', { className: 'panel lead' }), box = el('div', { className: 'leads' }, list, lead)
+    const search = el('div', { className: 'bar' }, el('label', {}, 'Search', el('input', { type: 'search', value: L.q, placeholder: 'Company, person, item or place', oninput: e => { L.q = e.target.value; fill() } })))
+    const matches = c => `${c.name} ${c.contact ?? ''} ${(wins.get(c.id) ?? []).map(a => `${a.item_name} ${a.tender_name} ${a.tender_number} ${a.entity} ${a.location}`).join(' ')}`.toLowerCase().includes(L.q.toLowerCase())
+    const select = id => {
+      if (!mayLeave()) return
+      L.id = id; L.open = true; say(); fill(); scrollTo(0, 0)
     }
-    const row = c => {
-      const on = c.status === 'active'
-      const box = (type, key, placeholder) => el('input', { type, value: c[key] ?? '', disabled: !on, placeholder, aria: { label: `${placeholder} for ${c.name}` } })
-      const inputs = { email: box('email', 'email', 'Email'), phone: box('tel', 'phone', 'Phone'), website: box('text', 'website', 'Website'), address: box('text', 'address', 'Address'), email_source: box('text', 'email_source', 'Source page') }
-      const values = () => Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value]))
-      // Fills only the empty boxes, and nothing is stored until Save.
-      inputs.website.onchange = () => {
-        if (!inputs.website.value.trim() || (inputs.email.value && inputs.phone.value)) return
-        say('Reading the website.')
-        api('contacts', { website: inputs.website.value }).then(f => {
-          const got = ['email', 'phone'].filter(k => f[k] && !inputs[k].value)
-          for (const k of got) inputs[k].value = f[k]
-          if (got.length && !inputs.email_source.value) inputs.email_source.value = f.source
-          say(got.length ? `Found the ${got.join(' and ')} of ${c.name}. Check and select Save.` : 'No other contact details found on that website.')
-        }).catch(e => say(`The website could not be read: ${e.message}`, true))
-      }
-      const pair = (...kids) => td(el('div', { style: { display: 'grid', gap: '6px' } }, kids))
-      const find = (text, url, words) => el('a', { href: url + encodeURIComponent(`${c.name}${words}`), target: '_blank', rel: 'noreferrer', aria: { label: `Look up ${c.name} on ${text}` } }, text)
-      const block = (status, label) => el('button', { onclick: () => confirm(`Mark ${c.name} as "${label}"? It can never be emailed again. This cannot be undone.`) &&
-        act(() => api('block', { id: c.id, status }), 'Company blocked.') }, label)
-      return el('tr', {}, td(el('div', {}, two(c.name, c.contact !== c.name && c.contact),
-        el('div', {}, 'Look up on ', find('Google', 'https://www.google.com/search?q=', ' Karnataka contact phone email'), ', ', find('Google Maps', 'https://www.google.com/maps/search/?api=1&query=', ' Karnataka'), ' or ', find('IndiaMART', 'https://dir.indiamart.com/search.mp?ss=', '')))),
-        td(el('button', { className: 'link', onclick: () => openAwards({ q: c.name }), aria: { label: `Show ${c.awards_won} awards of ${c.name}` } }, String(c.awards_won)), 'num'), pair(inputs.email, inputs.phone), pair(inputs.website, inputs.address), td(inputs.email_source),
-        td(on ? el('div', { className: 'bar', style: { margin: 0 } }, el('button', { className: 'main', onclick: () => act(() => api('company', { id: c.id, ...values() }), 'Saved.') }, 'Save'),
-          block('opted_out', 'Opted out'), block('bounced', 'Bounced')) : words(c.status)))
+    const fill = () => {
+      const found = all.filter(matches), shown = found.filter(c => !L.lane || lane(c) === L.lane)
+      if (!all.some(c => c.id === L.id)) { L.id = shown[0]?.id; L.open = false }
+      for (const e of [box, lanes, search]) e.classList.toggle('open', L.open)
+      lanes.replaceChildren(...Object.entries({ '': 'All', ...LANES }).map(([key, label]) => el('button', { onclick: () => { if (!mayLeave()) return; L.lane = key; L.id = null; fill() }, aria: { pressed: L.lane === key } },
+        label, el('b', {}, count(key ? found.filter(c => lane(c) === key).length : found.length)))))
+      // shortcut: the list shows 200 companies at most, search to reach the others.
+      list.replaceChildren(shown.length ? el('ul', {}, shown.slice(0, 200).map(c => {
+        const [win] = wins.get(c.id) ?? []
+        return el('li', {}, el('button', { onclick: () => select(c.id), aria: c.id === L.id ? { current: 'true' } : {} }, el('b', {}, c.name), el('span', { className: 'soft' }, win ? date(win.award_date).slice(0, -5) : ''),
+          el('span', { className: 'soft' }, win ? win.item_name || win.tender_name : 'No awards'), el('span', { className: 'soft' }, L.lane ? '' : LANES[lane(c)])))
+      })) : el('div', { className: 'scroll empty' }, 'No companies here.'), shown.length > 200 ? el('p', { className: 'soft' }, 'Showing the first 200. Search to narrow the list.') : '')
+      const c = all.find(c => c.id === L.id)
+      if (lead.dataset.id !== String(c?.id)) { lead.dataset.id = c?.id; dirty = false; lead.replaceChildren(...(c ? details(c, wins.get(c.id) ?? [], () => { if (mayLeave()) { dirty = false; L.open = false; lead.dataset.id = ''; fill() } }) : [el('p', { className: 'soft' }, 'Select a company to see its details.')]).filter(Boolean)) }
     }
     fill()
-    return [el('div', { className: 'bar' }, el('label', {}, 'Search', el('input', { type: 'search', value: companyFilter.q, oninput: e => { companyFilter.q = e.target.value; fill() } })),
-      el('label', {}, 'Show', el('select', { onchange: e => { companyFilter.show = e.target.value; fill() } }, Object.entries(kinds).map(([value, text]) => el('option', { value, selected: value === companyFilter.show }, text))))),
-      el('p', { className: 'soft' }, 'KPPP does not publish contact details. Find the company\'s own website with the links, paste its address under Website, and the app looks there for an email and phone number. Check that it is the same company.'), box]
+    return [search, lanes, box, source()]
+  },
+  async Awards() {
+    return [...await filtered(rows => [el('p', {}, plural(rows.length, 'award')), ...awardTable(rows)], excel()), source()]
   },
   async Reports() {
     const heading = () => [F.products && 'My products', F.entity || 'All departments', F.category, F.from || F.to ? `${F.from ? date(F.from) : 'start'} to ${date(F.to || iso())}` : 'all dates', F.q && `matching "${F.q}"`].filter(Boolean).join(', ')
@@ -319,12 +329,12 @@ const views = {
     } }, 'Approve and send')
     return [el('div', { className: 'bar' }, el('button', { onclick: () => act(() => api('drafts', {}), r => `${r.created} new draft(s).`) }, 'Create drafts'),
         el('label', {}, 'Approved by', by), approve),
-      canSend ? null : el('p', { className: 'soft' }, 'Sending is off until a mail server is set up. You can still create and read drafts.'),
+      canSend ? null : el('p', { className: 'soft' }, 'The app cannot send yet, because no mail server is set up. Open a draft to send it from your own email program, then mark the company as Contacted under Leads.'),
       table(['', 'Company', 'Email', 'Status', ''], rows.map(e => {
         const open = ['draft', 'failed'].includes(e.status) && e.company_status === 'active'
         return el('tr', {}, td(open ? el('input', { type: 'checkbox', aria: { label: `Select email to ${e.company}` }, onchange: ev => {
             ev.target.checked ? picked.add(e.id) : picked.delete(e.id); approve.disabled = !picked.size || !canSend } }) : ''),
-          td(two(e.company, e.to_email)), td(el('details', {}, el('summary', {}, e.subject), el('pre', {}, e.body))),
+          td(two(e.company, e.to_email)), td(el('details', {}, el('summary', {}, e.subject), el('pre', {}, e.body), open && el('a', { href: `mailto:${encodeURIComponent(e.to_email)}?subject=${encodeURIComponent(e.subject)}&body=${encodeURIComponent(e.body.replaceAll('\n', '\r\n'))}` }, 'Open in my own email program'))),
           td(two(words(e.status), [date(e.sent_on), e.result].filter(Boolean).join(', '))),
           td(open ? el('button', { onclick: () => act(() => api('reject', { id: e.id }), 'Draft rejected.') }, 'Reject') : ''))
       }), 'No drafts yet. Add company emails and fill in Settings, then select "Create drafts".')]
@@ -348,18 +358,16 @@ const views = {
       el('div', {}, el('button', { className: 'main' }, 'Save settings')))]
   },
 }
-const companyFilter = { q: '', show: 'all' }
-
-let current = 'Dashboard'
+let current = 'Leads'
 async function show() {
   const name = current, content = await views[name]()
   if (name !== current) return
+  dirty = false
   $('#view').replaceChildren(...content.filter(Boolean))
-  // On a narrow screen, start at the newest week.
-  if ($('.wall')) $('.wall').scrollLeft = 1e4
 }
 function go(name) {
-  current = name; say()
+  if (!mayLeave()) return
+  current = name; dirty = false; say()
   document.querySelectorAll('nav button').forEach(b => (b.textContent === name ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')))
   scrollTo(0, 0)
   show().catch(e => say(e.message, true))
@@ -400,7 +408,7 @@ function signedIn(yes) {
   $('nav').hidden = !yes; $('#actions').hidden = !yes; $('#login').hidden = yes
   if (yes) go(current); else { $('#view').replaceChildren(); $('#captcha').hidden = $('#collectHelp').hidden = true; $('#password').focus() }
 }
-let online = false, last, idle = false, lastTouch = Date.now()
+let online = false, last, known, idle = false, lastTouch = Date.now()
 for (const type of ['pointermove', 'pointerdown', 'keydown']) addEventListener(type, () => { lastTouch = Date.now() })
 // A forgotten tab must not keep the server awake, because its free hours are limited.
 const unattended = () => idle && (document.hidden || Date.now() - lastTouch > 600000)
@@ -412,14 +420,20 @@ async function poll() {
     $('#logout').hidden = !s.login
     online = s.login
     idle = s.status === 'idle'
-    $('#status').textContent = [s.saveError, s.message === 'Ready to run.' ? '' : s.message].filter(Boolean).join(' ')
+    $('#status').textContent = [s.saveError, s.collecting && 'Collecting from KPPP now.', s.message === 'Ready to run.' ? '' : s.message].filter(Boolean).join(' ')
     $('#run').hidden = s.status !== 'idle'; $('#stop').hidden = s.status === 'idle'
     const waiting = s.status === 'captcha'
     if (waiting) $('#captchaWhy').textContent = s.message
     if (waiting) $('#shot').src = `/api/captcha.png?${Date.now()}`
     if (waiting && $('#captcha').hidden) { $('#captcha').hidden = false; $('#captchaText').focus() }
     if (!waiting) $('#captcha').hidden = true
-    if (last && last !== s.message && ['Dashboard', 'Awards', 'History'].includes(current) && !$('#view').contains(document.activeElement)) await show()
+    // Never while someone is typing.
+    const changed = (last && last !== s.message) || (known !== undefined && known !== s.awards), typing = dirty || $('#view').contains(document.activeElement) && document.activeElement.matches('input, select, textarea')
+    if (changed && !typing && ['Leads', 'Awards', 'History'].includes(current)) {
+      await show()
+      if (s.awards > known) say(`${plural(s.awards - known, 'new award')} arrived.`)
+    }
+    if (!typing || known === undefined) known = s.awards
     last = s.message
   } catch (e) {
     if (e instanceof LoggedOut) { $('#status').textContent = ''; setLoginForm(e.setup); signedIn(false); if ($('nav').hidden) $('#login').hidden = false }

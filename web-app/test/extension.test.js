@@ -87,7 +87,7 @@ test('extension: carries on after silent logouts, over several pages, with unnam
 
 // Requests: 1 laptop search, 2 its tender, 3 printer search, 4 and 5 its tenders. Two breaks in a row, then one while reading.
 test('extension: waits and carries on when KPPP is busy', { timeout: 120000 }, async t => {
-  const { db, page, portal, logIn } = await setUp(t, { busy: [3, 4, 6], popBusy: [1, 3] }, 'laptop, printer')
+  const { db, page, portal, logIn } = await setUp(t, { busy: [3, 4, 6], popBusy: [1, 3], popSlow: [5] }, 'laptop, printer')
   await logIn()
   await page.goto(portal)
   await press(page)
@@ -98,6 +98,7 @@ test('extension: waits and carries on when KPPP is busy', { timeout: 120000 }, a
   const log = JSON.parse(await page.evaluate(() => sessionStorage.getItem('leads-log')))
   assert.equal(log.filter(l => l.includes('Tender Number "RDPR/1"')).length, 1)
   assert.equal(log.filter(l => l.includes('error 503). Break')).length, 5)
+  assert.equal(log.filter(l => l.includes('slowly. Break')).length, 1)
 })
 
 test('extension: what was read before KPPP refuses is already in the app', { timeout: 120000 }, async t => {

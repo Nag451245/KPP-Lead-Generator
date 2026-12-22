@@ -106,10 +106,10 @@ function type(input, text) {
 async function settle() {
   await sleep(cfg.pauseMs)
   const { dataset } = document.documentElement
-  for (const end = Date.now() + 30000; Number(dataset.leadsOpen) > 0 && Date.now() < end;) await sleep(200)
+  for (const end = Date.now() + cfg.waitMs; Number(dataset.leadsOpen) > 0 && Date.now() < end;) await sleep(200)
   if (stopping) throw new Stop('Stopped.')
   const status = Number(dataset.leadsStatus)
-  if (Number(dataset.leadsOpen) > 0) log('  KPPP has not finished answering after 30 seconds')
+  if (Number(dataset.leadsOpen) > 0) log('  KPPP has not finished answering yet')
   if (status) log(`  KPPP answered with error ${status}`)
   if (status >= 502 && status <= 504) throw new Busy(`KPPP is busy (error ${status}).`)
   if (status === 403 || status === 429 || status >= 500) throw new Stop(`KPPP answered with error ${status}, so the run stopped.`)
@@ -251,11 +251,11 @@ async function readWinners(tender) {
         delete dataset.leadsStatus
         // After a break the same icon asks KPPP again, so the items already read are kept.
         for (let done = false; !done;) {
-          try { await click(icons('items', ownRows(table('items'))[i]).at(-1), `bidder icon for item ${i + 1}`); done = true } catch (e) { if (!(e instanceof Busy)) throw e; await takeBreak(e) }
+          try { await click(icons('items', ownRows(table('items'))[i]).at(-1), `bidder icon for item ${i + 1}`); if (Number(dataset.leadsOpen) > 0) throw new Busy('KPPP is answering slowly.'); done = true } catch (e) { if (!(e instanceof Busy)) throw e; await takeBreak(e) }
         }
         run.busy = 0
         // Until KPPP answers, the pop-up shows the previous item's winner.
-        if (Number(dataset.leadsOpen) > 0 || Number(dataset.leadsStatus) >= 400) throw new Error('KPPP did not send the bidders of an item')
+        if (Number(dataset.leadsStatus) >= 400) throw new Error('KPPP did not send the bidders of an item')
         await waitFor(() => rows('bidders').length, 'The bidder pop-up')
         const bidders = table('bidders')
         winners.push(...ownRows(bidders).map(r => ({ ...item, ...group, ...pick(bidders, r, cfg.bidderColumns) })))

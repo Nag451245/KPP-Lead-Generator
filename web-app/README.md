@@ -8,10 +8,12 @@ A future desktop app belongs in its own folder beside this one.
 They come from the KPPP portal, for all of Karnataka: the Chrome extension in `extension/` reads them in a person's own browser, and a copy of the app on a PC can read them itself. A person types the captcha.
 Once a day, awards of Bengaluru bodies are added from the open dataset [blr-tenders-bids](https://github.com/Vonter/blr-tenders-bids), without bid amounts. It is under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/): credit it, and if you publish a database built from it, share that under the same licence.
 Only tenders and items named like the products under Settings are kept.
-KPPP does not publish contact details. Under Companies, find the company's website with the links there. Paste its address, and the app reads the email and phone number from it for a person to check and save.
+KPPP does not publish contact details. Under Leads, find the company's website with the links there. Paste its address, and the app reads the email and phone number from it for a person to check and save.
 
 **Products.** Under Settings, list the words you look for, such as `desktop, laptop, keyboard`. KPPP is searched for each word in the tender name (Advanced Search), under Goods with status Awarded, and email drafts go only to their winners.
 A tender with a general name, such as "Office items", is missed even if it includes laptops.
+
+**Leads** lists every winning company with what it needs next: find a contact, get in touch, or follow up. Sending an email marks it as Contacted; Closed companies get no more drafts.
 
 ## Put it online: Firebase and Render, both free
 
@@ -60,7 +62,7 @@ A PC with Node 24 can also run the whole app with `Start on my computer.bat`; th
 - Render's free plan has 512 MB of memory, which may be too little for reading KPPP in a browser.
 - Render's free plan blocks email ports 25, 465 and 587. Use a mail provider that offers port 2525.
 - Firestore allows 50,000 reads and 20,000 writes a day. Each start reads every stored row once.
-- Run one copy at a time. Do not use the same `FIREBASE_KEY` on a PC while Render is running, or deploy during a collection.
+- Run one copy at a time. The copy that started last is the only one that can save; an older one refuses, so a collection carries on with the new copy after a deploy. `/healthz` tells whether one is running.
 
 ## Run it on a PC
 
@@ -86,6 +88,7 @@ Same address and password as the web page. Send the password as HTTP Basic, with
 | `GET /api/captcha.png`, `POST /api/captcha` `{"text":"..."}` | Shows the captcha to a person, and passes on their answer |
 | `GET /api/awards?q=road&limit=100` | Awards, newest first (500 unless `limit` is given). Also `from` and `to` (`YYYY-MM-DD`), `entity`, `category`, and `products=mine` for your products only |
 | `GET /api/companies`, `GET /api/runs` | Companies and run history |
+| `POST /api/stage` `{"id":1,"stage":"contacted"}` | Moves a lead: `contacted`, `interested`, `closed` or `null` for new |
 | `GET /awards.xlsx` | The Excel workbook; the same filters narrow its Awards sheet |
 
 ```powershell

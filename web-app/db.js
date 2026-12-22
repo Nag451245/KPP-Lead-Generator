@@ -22,7 +22,7 @@ export function openDb(file) {
     PRAGMA foreign_keys = ON;
     CREATE TABLE IF NOT EXISTS companies (
       id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, name TEXT NOT NULL, contact TEXT,
-      email TEXT, email_source TEXT, verified_on TEXT, phone TEXT, website TEXT, address TEXT,
+      email TEXT, email_source TEXT, verified_on TEXT, phone TEXT, website TEXT, address TEXT, stage TEXT, notes TEXT,
       status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','opted_out','bounced')));
     CREATE TABLE IF NOT EXISTS awards (
       id INTEGER PRIMARY KEY, first_seen TEXT NOT NULL, portal TEXT NOT NULL, tender_number TEXT NOT NULL,
@@ -48,7 +48,7 @@ export function openDb(file) {
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `)
   // Databases made before these columns existed.
-  for (const [table, cols] of [['awards', ['awarded TEXT', 'est_value INTEGER']], ['companies', ['phone TEXT', 'website TEXT', 'address TEXT']]]) {
+  for (const [table, cols] of [['awards', ['awarded TEXT', 'est_value INTEGER']], ['companies', ['phone TEXT', 'website TEXT', 'address TEXT', 'stage TEXT', 'notes TEXT']]]) {
     const have = db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name)
     for (const c of cols) if (!have.includes(c.split(' ')[0])) db.exec(`ALTER TABLE ${table} ADD COLUMN ${c}`)
   }

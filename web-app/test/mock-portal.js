@@ -62,14 +62,14 @@ const client = ({ closing, old, published, ancient, limit, notice, named, many, 
 
 // limit: how many tenders one session may open. notice: whether the portal says so when it ends the session.
 // named: whether icons carry their name, or only show it in a tooltip.
-// busy, popBusy: which searches and which bidder pop-ups are answered with error 503.
+// busy, popBusy: which searches and which bidder pop-ups are answered with error 503. popSlow: which pop-ups take 6.5 seconds.
 // many: extra tenders, for paging and reading several at once.
-export function startMock(port = 0, { limit = 1000, notice = true, named = true, many = 0, slow = false, busy = [], popBusy = [] } = {}) {
+export function startMock(port = 0, { limit = 1000, notice = true, named = true, many = 0, slow = false, busy = [], popBusy = [], popSlow = [] } = {}) {
   const d = days => new Date(Date.now() + days * 86400000).toLocaleDateString('en-GB').replaceAll('/', '-')
   const html = `<!doctype html><title>Mock portal</title><style>.sr{position:absolute;width:1px;overflow:hidden;clip:rect(0,0,0,0)}.pagination-next a::after{content:'»'}.ic{display:inline-block;width:16px;height:16px;background:#7526b0}[hidden]{display:none!important}.modal{position:fixed;inset:40px;background:#fff}</style><div id=app></div><div id=tip></div>
     <script>(${client})(${JSON.stringify({ closing: d(-5), old: d(-100), published: d(-15), ancient: d(-400), limit, notice, named, many, slow })})</script>`
   let status = 200, asked = 0, popped = 0
-  const server = http.createServer((req, res) => req.url === '/pop' ? setTimeout(() => res.writeHead(popBusy.includes(++popped) ? 503 : 200).end(), 600) : req.url === '/slow' ? setTimeout(() => res.writeHead(busy.includes(++asked) ? 503 : 200).end(), 600) : res.writeHead(status, { 'content-type': 'text/html; charset=utf-8' }).end(html))
+  const server = http.createServer((req, res, number = req.url === '/pop' && ++popped) => number ? setTimeout(() => res.writeHead(popBusy.includes(number) ? 503 : 200).end(), popSlow.includes(number) ? 6500 : 600) : req.url === '/slow' ? setTimeout(() => res.writeHead(busy.includes(++asked) ? 503 : 200).end(), 600) : res.writeHead(status, { 'content-type': 'text/html; charset=utf-8' }).end(html))
   return new Promise(ok => server.listen(port, '127.0.0.1', () => ok({
     url: `http://127.0.0.1:${server.address().port}/`, refuse: code => { status = code }, close: () => server.close() })))
 }

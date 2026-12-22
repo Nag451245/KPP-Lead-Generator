@@ -8,12 +8,17 @@ import { smtpFromEnv } from './emails.js'
 import { importDue, importOpenData } from './open-data.js'
 
 const here = path => new URL(path, import.meta.url)
-let db, persist, saveError = null, open = false
+let db, persist, restart, saveError = null, open = false
 const { FIREBASE_KEY, FIRESTORE_PROJECT } = process.env
 if (FIREBASE_KEY || FIRESTORE_PROJECT) {
   db = openDb(':memory:')
   const flush = await (FIREBASE_KEY ? connect(db, parseKey(FIREBASE_KEY)) : connect(db, { project_id: FIRESTORE_PROJECT }, { getToken: cloudIdentity() }))
-  persist = () => flush().then(() => { saveError = null }, e => { saveError = e.message; throw e })
+  persist = () => flush().then(() => { saveError = null }, e => {
+    saveError = e.message
+    // Still here long after a newer copy started: that one must have failed, so restart and take over.
+    if (e.replaced) restart ??= setTimeout(() => process.exit(1), 900000)
+    throw e
+  })
   // Collection runs change rows in the background.
   setInterval(() => persist().catch(e => console.error(e.message)), 10000)
   process.on('SIGTERM', () => persist().catch(e => console.error(e.message)).finally(() => process.exit()))
