@@ -119,6 +119,6 @@ describe('collector', { concurrency: 3 }, () => {
   test('a portal that cannot be reached is reported as such', { timeout: 30000 }, async t => {
     const { c } = await setUp(t, { url: 'http://127.0.0.1:9/' })
     await c.start()
-    assert.match(c.state.message, /does not accept connections from this server/)
+    assert.match(c.state.message, /does not answer this server/)
   })
 })

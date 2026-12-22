@@ -54,7 +54,8 @@ After a code change, run `git pull && bash deploy.sh`. The live copy keeps its p
 
 Netlify serves the page and passes data requests on to Render. If the Render address changes, change it in `netlify.toml`.
 
-**KPPP opens only from India.** Checked on 22 December 2026 from 40 servers: the one in India connected, the 39 abroad did not. Render has no region in India, so **Collect from KPPP** cannot work there. It needs a server or PC in India.
+**Where KPPP opens.** Checked on 22 December 2026: one of 40 servers around the world connected, in India. Render, AWS in the US and Google Cloud Run in Mumbai did not. It does open on an ordinary PC in India.
+So collect there: download the repository, extract it and double-click `Start on my computer.bat`. Its data stays on that PC and is not sent to the live app yet.
 
 **Limits of the free plans**
 - Render stops the app after 15 minutes without a visitor, and the next visit takes about a minute. The daily import then runs when someone opens the app.
