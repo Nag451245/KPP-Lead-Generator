@@ -79,6 +79,32 @@ test('with a password set, everything except the health check needs it', async t
   assert.equal(await using('session='), 401)
 })
 
+test('the password is chosen once, with the setup code, and only its hash is kept', async t => {
+  const db = openDb(':memory:')
+  const server = createApp({ db, collector: { state: { status: 'idle' } }, setupCode: 'abc123' })
+  await new Promise(r => server.listen(0, '127.0.0.1', r))
+  t.after(() => server.close())
+  const base = `http://127.0.0.1:${server.address().port}`
+  const post = (path, body) => fetch(`${base}/api/${path}`, { method: 'POST', body: JSON.stringify(body) })
+  const read = cookie => fetch(`${base}/api/settings`, { headers: { cookie } })
+  const password = 'long enough'
+  const locked = await read('session=9999999999999.x')
+  assert.deepEqual([locked.status, (await locked.json()).setup], [401, true])
+  assert.equal((await post('login', { password: '' })).status, 401)
+  assert.equal((await post('setup', { password })).status, 403)
+  assert.equal((await post('setup', { code: 'wrong', password })).status, 403)
+  assert.equal((await post('setup', { code: 'abc123', password: 'short' })).status, 400)
+  const done = await post('setup', { code: 'abc123', password })
+  assert.equal(done.status, 200)
+  assert.equal((await post('setup', { code: 'abc123', password: 'someone else' })).status, 409)
+  assert.equal((await post('login', { password: 'someone else' })).status, 401)
+  assert.equal((await post('login', { password })).status, 200)
+  const settings = await read(done.headers.get('set-cookie').split(';')[0])
+  assert.equal(settings.status, 200)
+  assert.ok(!('password' in await settings.json()))
+  assert.ok(!db.prepare("SELECT value FROM settings WHERE key = 'password'").get().value.includes(password))
+})
+
 test('emails: one per company, only after approval, never to an opted-out address', async () => {
   const db = openDb(':memory:'), sent = []
   const mailer = { send: async m => { sent.push(m) } }

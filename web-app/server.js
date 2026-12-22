@@ -28,7 +28,7 @@ if (FIREBASE_KEY || FIRESTORE_PROJECT) {
 const config = JSON.parse(readFileSync(here('./portals/kppp.json'), 'utf8'))
 if (process.env.PORTAL_URL) config.url = process.env.PORTAL_URL
 const port = Number(process.env.PORT || 3000)
-const password = process.env.APP_PASSWORD
+const password = process.env.APP_PASSWORD, setupCode = process.env.SETUP_CODE
 const collector = createCollector(db, config)
 const importAwards = () => {
   // Both at once would not fit in the free plan's memory.
@@ -36,9 +36,9 @@ const importAwards = () => {
   return importOpenData(db)
 }
 
-// Other computers can reach the app only once a password is set.
-createApp({ db, collector, mailer: smtpFromEnv(), password, importAwards, persist, saveError: () => saveError })
-  .listen(port, password ? '0.0.0.0' : '127.0.0.1', () => console.log(`Tender award leads: http://localhost:${port}`))
+// Other computers can reach the app only with a password, or a setup code for choosing one on the page.
+createApp({ db, collector, mailer: smtpFromEnv(), password, setupCode, importAwards, persist, saveError: () => saveError })
+  .listen(port, password || setupCode ? '0.0.0.0' : '127.0.0.1', () => console.log(`Tender award leads: http://localhost:${port}`))
 
 // Once a day, and again within the hour after a failure. The demo (PORTAL_URL) stays offline.
 const daily = () => { if (importDue(db)) importAwards().catch(e => console.error('Open data:', e.message)) }

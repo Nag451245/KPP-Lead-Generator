@@ -1,5 +1,5 @@
 import http from 'node:http'
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { getSettings, listAwards, listCompanies, listEmails, listRuns, now } from './db.js'
 import { REQUIRED, approveAndSend, createDrafts, isEmail } from './emails.js'
@@ -13,6 +13,9 @@ const SCREEN_LIMIT = 500
 const SESSION_DAYS = 30
 const hash = s => createHash('sha256').update(s).digest()
 const same = (a, b) => timingSafeEqual(hash(a), hash(b))
+// A password chosen on the page is stored only as a salted scrypt hash.
+const scramble = (password, salt = randomBytes(16).toString('hex')) => `${salt}:${scryptSync(password, salt, 32).toString('hex')}`
+const MIN_PASSWORD = 10
 // The login cookie is its end time plus a signature made with the password, so changing the password logs everyone out.
 const sign = (end, password) => `${end}.${createHmac('sha256', password).update(String(end)).digest('hex')}`
 function hasSession(cookies, password) {
@@ -32,14 +35,19 @@ async function readJson(req) {
   return JSON.parse(body || '{}')
 }
 
-export function createApp({ db, collector, mailer, password, importAwards, persist = async () => {}, saveError = () => null }) {
+export function createApp({ db, collector, mailer, password, setupCode, importAwards, persist = async () => {}, saveError = () => null }) {
   // Wrong passwords are answered one at a time, half a second apart, which makes guessing hopeless.
   let guesses = Promise.resolve()
-  const rightPassword = async given => {
-    if (same(given, password)) return true
+  const locked = !!(password || setupCode)
+  const chosen = () => db.prepare("SELECT value FROM settings WHERE key = 'password'").get()?.value
+  const secret = () => password || chosen()
+  const right = given => password ? same(given, password) : !!chosen() && same(scramble(given, chosen().split(':')[0]), chosen())
+  const checked = async ok => {
+    if (ok) return true
     await (guesses = guesses.then(() => new Promise(r => setTimeout(r, 500))))
     return false
   }
+  const rightPassword = given => checked(right(given))
   const activeCompany = id => {
     const c = db.prepare('SELECT * FROM companies WHERE id = ?').get(id)
     if (!c) throw new Error('Company not found')
@@ -48,7 +56,7 @@ export function createApp({ db, collector, mailer, password, importAwards, persi
   }
 
   const get = {
-    '/api/state': () => ({ ...collector.state, canSend: !!mailer, saveError: saveError(), login: !!password, ...importState }),
+    '/api/state': () => ({ ...collector.state, canSend: !!mailer, saveError: saveError(), login: locked, ...importState }),
     '/api/awards': url => {
       const limit = Number(url.searchParams.get('limit') ?? SCREEN_LIMIT)
       if (!Number.isInteger(limit) || limit < 1) throw new Error('limit must be a whole number above 0')
@@ -97,17 +105,29 @@ export function createApp({ db, collector, mailer, password, importAwards, persi
       if (req.url === '/healthz') return json(200, { ok: true })
       const url = new URL(req.url, 'http://localhost')
       // The page itself holds no data, so it may be read by anyone. Everything else needs the login.
-      if (req.method === 'GET' && url.pathname === '/' && password) return send(200, 'text/html; charset=utf-8', readFileSync(PAGE))
+      if (req.method === 'GET' && url.pathname === '/' && locked) return send(200, 'text/html; charset=utf-8', readFileSync(PAGE))
       // Without a password the app answers this PC only: other host names and cross-site forms are refused.
-      if (password) {
+      if (locked) {
         const cookie = (value, seconds) => ({ 'set-cookie': `session=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${seconds}${req.headers['x-forwarded-proto']?.startsWith('https') ? '; Secure' : ''}` })
+        const logIn = () => send(200, 'application/json', '{}', cookie(sign(Date.now() + SESSION_DAYS * 86400000, secret()), SESSION_DAYS * 86400))
+        // The code comes in the link that deploy.sh prints, and works only until a password exists.
+        if (req.method === 'POST' && url.pathname === '/api/setup') {
+          const b = await readJson(req), wanted = String(b.password ?? '')
+          if (!(await checked(!!setupCode && same(String(b.code ?? ''), setupCode)))) return json(403, { error: 'This setup link is not valid. Use the newest one from deploy.sh.' })
+          if (secret()) return json(409, { error: 'A password was already chosen. Log in with it.' })
+          if (wanted.length < MIN_PASSWORD) return json(400, { error: `Use at least ${MIN_PASSWORD} characters` })
+          db.prepare("INSERT INTO settings VALUES ('password', ?)").run(scramble(wanted))
+          await persist()
+          return logIn()
+        }
         if (req.method === 'POST' && url.pathname === '/api/login') {
+          if (!secret()) return json(401, { error: 'No password has been chosen yet. Open the setup link that deploy.sh printed.' })
           if (!(await rightPassword(String((await readJson(req)).password ?? '')))) return json(401, { error: 'That password is not right' })
-          return send(200, 'application/json', '{}', cookie(sign(Date.now() + SESSION_DAYS * 86400000, password), SESSION_DAYS * 86400))
+          return logIn()
         }
         if (req.method === 'POST' && url.pathname === '/api/logout') return send(200, 'application/json', '{}', cookie('', 0))
         const basic = req.headers.authorization
-        if (!hasSession(req.headers.cookie, password) && !(basic && await rightPassword(basicPassword(basic)))) return json(401, { error: 'Log in first' })
+        if (!(secret() && hasSession(req.headers.cookie, secret())) && !(basic && await rightPassword(basicPassword(basic)))) return json(401, { error: 'Log in first', setup: !secret() })
       } else if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host ?? '')) return json(403, { error: 'Open this app on the PC it runs on' })
       if (req.method === 'GET') {
         if (url.pathname === '/') return send(200, 'text/html; charset=utf-8', readFileSync(PAGE))

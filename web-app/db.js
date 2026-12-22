@@ -141,4 +141,4 @@ export const listEmails = db => db.prepare(`
 export const listRuns = db => db.prepare('SELECT * FROM runs ORDER BY id DESC').all()
 
 export const getSettings = db =>
-  ({ products: PRODUCTS, ...Object.fromEntries(db.prepare('SELECT key, value FROM settings').all().map(r => [r.key, r.value])) })
+  ({ products: PRODUCTS, ...Object.fromEntries(db.prepare("SELECT key, value FROM settings WHERE key <> 'password'").all().map(r => [r.key, r.value])) })

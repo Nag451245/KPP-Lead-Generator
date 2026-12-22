@@ -18,17 +18,13 @@ fi
 echo "Switching on the Google services this needs (1 to 2 minutes the first time)"
 gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com firestore.googleapis.com iam.googleapis.com cloudresourcemanager.googleapis.com --quiet
 
-env=()
+# Lets only the person with the link below choose the password. It stops working once one is chosen.
+code=$(openssl rand -hex 16)
+env=("SETUP_CODE=$code")
 if [ "${1:-}" = live ]; then
   read -rp "Is the Render service suspended? Two running copies would damage the data. Type yes: " answer
   [ "$answer" = yes ] || { echo "Suspend it in Render first (Settings, at the bottom)."; exit 1; }
   env+=("FIRESTORE_PROJECT=$PROJECT")
-fi
-exists=$(gcloud run services list --region "$REGION" --filter="metadata.name=$SERVICE" --format='value(metadata.name)' --quiet)
-if [ -z "$exists" ]; then
-  read -rsp "Choose the app password (16 characters or more; it stays hidden): " password; echo
-  [ "${#password}" -ge 16 ] || { echo "Too short."; exit 1; }
-  env+=("APP_PASSWORD=$password")
 fi
 
 echo "Setting up access"
@@ -39,10 +35,10 @@ grant "$IDENTITY" roles/datastore.user
 grant "$number-compute@developer.gserviceaccount.com" roles/run.builder
 
 # One copy at most, because the data must not be changed by two. It stops, and stops costing, when nobody uses it.
-options=()
-if [ "${#env[@]}" -gt 0 ]; then options+=(--update-env-vars "^~~^$(printf '%s~~' "${env[@]}" | sed 's/~~$//')"); fi
 echo "Building and starting the app (several minutes)"
 gcloud run deploy "$SERVICE" --source web-app --region "$REGION" --service-account "$IDENTITY" --allow-unauthenticated \
-  --memory 2Gi --cpu 1 --no-cpu-throttling --execution-environment gen2 --min-instances 0 --max-instances 1 --timeout 300 --quiet "${options[@]}"
+  --memory 2Gi --cpu 1 --no-cpu-throttling --execution-environment gen2 --min-instances 0 --max-instances 1 --timeout 300 --quiet \
+  --remove-env-vars APP_PASSWORD --update-env-vars "$(IFS=,; echo "${env[*]}")"
 
-echo; echo "Open this address:"; gcloud run services describe "$SERVICE" --region "$REGION" --format='value(status.url)'
+url=$(gcloud run services describe "$SERVICE" --region "$REGION" --format='value(status.url)')
+echo; echo "Open this link. The first time, choose your password there:"; echo "$url/#setup=$code"

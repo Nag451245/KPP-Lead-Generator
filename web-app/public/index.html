@@ -86,10 +86,11 @@
 </div></header>
 <main class="wrap">
   <form id="login" class="grid panel" hidden>
-    <h2>Log in</h2>
+    <h2 id="loginTitle">Log in</h2>
     <input type="text" name="username" autocomplete="username" value="team" hidden>
     <label>Password <input type="password" id="password" autocomplete="current-password" required></label>
-    <div><button class="main">Log in</button></div>
+    <label id="againLabel" hidden>Password again <input type="password" id="again" autocomplete="new-password"></label>
+    <div><button class="main" id="loginButton">Log in</button></div>
   </form>
   <section id="captcha" class="panel" hidden>
     <h2>Type the captcha</h2>
@@ -115,7 +116,7 @@ function el(tag, props = {}, ...kids) {
   e.append(...kids.flat().filter(k => k != null && k !== false))
   return e
 }
-class LoggedOut extends Error {}
+class LoggedOut extends Error { constructor(data) { super(data.error); this.setup = data.setup } }
 class Asleep extends Error {}
 async function api(path, body) {
   let r, data
@@ -123,7 +124,7 @@ async function api(path, body) {
     r = await fetch(`/api/${path}`, body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
     data = await r.json()
   } catch { throw new Asleep('The server did not answer in time. The work may still be going on, so check again in a minute.') }
-  if (r.status === 401 && path !== 'login') throw new LoggedOut(data.error)
+  if (r.status === 401 && path !== 'login') throw new LoggedOut(data)
   if (!r.ok) throw new Error(data.error)
   return data
 }
@@ -341,9 +342,26 @@ $('#run').onclick = () => act(() => api('run', {}), '').then(poll)
 $('#stop').onclick = () => act(() => api('stop', {}), '')
 $('#import').onclick = () => act(() => api('import', {}), 'Getting the latest awards. This can take a minute.').then(poll)
 $('#logout').onclick = () => api('logout', {}).then(poll).catch(e => say(e.message, true))
+// The link from deploy.sh ends in #setup=CODE. It turns the login form into one for choosing the password.
+let setupCode = null
+function setLoginForm(noPassword) {
+  setupCode = noPassword && /^#setup=(\w+)$/.exec(location.hash)?.[1] || null
+  $('#loginTitle').textContent = setupCode ? 'Choose a password' : 'Log in'
+  $('#loginButton').textContent = setupCode ? 'Save password' : 'Log in'
+  $('#password').autocomplete = setupCode ? 'new-password' : 'current-password'
+  $('#password').minLength = setupCode ? 10 : 0
+  $('#againLabel').hidden = !setupCode; $('#again').required = !!setupCode
+}
 $('#login').onsubmit = ev => {
   ev.preventDefault()
-  api('login', { password: $('#password').value }).then(() => { $('#password').value = ''; say(); return poll() }).catch(e => say(e.message, true))
+  const password = $('#password').value
+  if (setupCode && password !== $('#again').value) return say('The two passwords are not the same.', true)
+  const sent = setupCode ? api('setup', { code: setupCode, password }) : api('login', { password })
+  sent.then(() => {
+    $('#password').value = $('#again').value = ''
+    history.replaceState(null, '', '/')
+    say(); return poll()
+  }).catch(e => say(e.message, true))
 }
 $('#captchaForm').onsubmit = ev => {
   ev.preventDefault()
@@ -379,7 +397,7 @@ async function poll() {
     if (imported) say(s.importMessage)
     last = s.message
   } catch (e) {
-    if (e instanceof LoggedOut) { $('#status').textContent = ''; signedIn(false); if ($('nav').hidden) $('#login').hidden = false }
+    if (e instanceof LoggedOut) { $('#status').textContent = ''; setLoginForm(e.setup); signedIn(false); if ($('nav').hidden) $('#login').hidden = false }
     else $('#status').textContent = 'Waking the server. This can take a minute.'
   }
 }
