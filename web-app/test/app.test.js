@@ -92,6 +92,7 @@ test('contacts are read from a company website, and never from inside the server
   assert.deepEqual(await findContacts('a.in', get), { email: 'info@a.in', phone: '080 23456789', source: 'https://a.in/contact-us' })
   assert.deepEqual(readContacts('<a href="tel:+919845012345">x</a> sales&#64;b.co.in'), { email: 'sales@b.co.in', phone: '+919845012345' })
   assert.deepEqual(readContacts('GST 29ABCDE1234F1Z5, 298800.00, tender 20261234567'), { email: null, phone: null })
+  for (const p of ['09845012345', '080 2345 6789', '+91 80 4123 4567', '0821-2345678', '08041234567', '+91-98450-12345']) assert.equal(readContacts(`Call ${p}.`).phone, p)
   for (const url of ['http://127.0.0.1:1/', 'http://localhost:1/', 'http://169.254.169.254/', 'http://[::1]/', 'http://2130706433/', 'http://[::ffff:127.0.0.1]/', 'file:///etc/passwd', 'ftp://a.in/']) await assert.rejects(findContacts(url), /not public|not look right|ENOTFOUND/, url)
 })
 
@@ -105,6 +106,9 @@ test('Google results: only this company, and saved unseen only when the panel is
   const other = await fromGoogle('SIDDAGANGA COMPUTERS', { panel, website: 'https://x.in', results: ['Siddaganga Mutt\nhttps://siddagangamath.org\n080 23456789', 'Siddaganga Computers\nhttps://www.facebook.com › sc\n98450 12345'] }, get)
   assert.deepEqual(other, { website: null, address: null, phone: '98450 12345', email: null, source: 'www.facebook.com', sure: false })
   assert.equal((await fromGoogle('SOMINDRA MARKETING', { panel: panel.replace('Karnataka', 'Kerala') }, get)).sure, false)
+  const shops = 'Places\nAS Innovations\n4.5(10) · Computer shop\nMysuru, Karnataka · 098450 12345\nOpen'
+  assert.deepEqual(await fromGoogle('A S INNOVATIONS', { text: shops }, get), { website: null, address: null, phone: '098450 12345', email: null, source: 'Google Maps', sure: false })
+  assert.equal((await fromGoogle('S INNOVATIONS', { text: shops }, get)).phone, null)
   assert.deepEqual(await fromGoogle('NOBODY', {}, get), { website: null, address: null, phone: null, email: null, source: null, sure: false })
 })
 

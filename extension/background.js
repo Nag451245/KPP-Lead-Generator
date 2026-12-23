@@ -39,7 +39,10 @@ function readGoogle() {
     while (e.parentElement && e.parentElement.querySelectorAll('a h3').length === 1) e = e.parentElement
     return text(e, 1500)
   })
-  return { panel: text(panel, 4000), website, results }
+  // The whole text also has the shops Google lists beside its map.
+  // An honest "nothing found" is an answer too, unlike a page that asks the person something.
+  const nothing = location.pathname === '/search' && /did not match any documents|no results found/i.test(document.body.innerText)
+  return { nothing, panel: text(panel, 4000), website, results, text: text(document.querySelector('#center_col') ?? document.body, 15000) }
 }
 // One search in a tab of its own, only when the person asks for it. If Google wants something first, the tab stays open for them.
 async function google(words) {
@@ -50,7 +53,7 @@ async function google(words) {
     await sleep(1500)
     page = (await chrome.scripting.executeScript({ target: { tabId: id }, func: readGoogle }))[0].result
   } catch { /* A page the extension may not read, such as Google's consent page, or a closed tab. */ }
-  if (page?.panel || page?.results.length) {
+  if (page?.nothing || page?.panel || page?.results.length) {
     await chrome.tabs.remove(id).catch(() => {})
     return page
   }

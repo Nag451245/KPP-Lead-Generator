@@ -261,12 +261,18 @@ const askExtension = words => new Promise((resolve, reject) => {
   postMessage({ type: 'find-details', words }, location.origin)
 })
 
+const GST = 'https://www.mastersindia.co/gst-number-search-by-name-and-pan/'
+// General first, then the business directories and social pages, then the person who signed the bid.
+const SITES = ['indiamart.com', 'justdial.com', 'facebook.com', 'linkedin.com', 'tradeindia.com', 'sulekha.com']
+const searches = (name, person) => [`${name} Karnataka contact phone email`, `"${name}" (${SITES.map(s => `site:${s}`).join(' OR ')})`, person && person !== name && `"${name}" ${person} Karnataka mobile number address`].filter(Boolean)
+
 function details(c, wins, back) {
+  const name = c.name.replace(/[\s.,]+$/, '')
   const on = c.status === 'active'
   const box = (key, label, more) => el('input', { value: c[key] ?? '', disabled: !on, ...more })
   const inputs = { website: box('website'), email: box('email', '', { type: 'email' }), phone: box('phone', '', { type: 'tel' }), address: box('address'), follow_up: box('follow_up', '', { type: 'date' }), email_source: box('email_source'), notes: el('textarea', { value: c.notes ?? '', disabled: !on }) }
   const field = (key, label, className) => el('label', { className }, label, inputs[key])
-  const find = (text, url, words) => el('a', { href: url + encodeURIComponent(c.name + words), target: '_blank', rel: 'noreferrer' }, text)
+  const find = (text, url, words) => el('a', { href: url + encodeURIComponent(name + words), target: '_blank', rel: 'noreferrer' }, text)
   // Fills only the empty boxes, and nothing is stored until Save.
   inputs.website.onchange = () => {
     if (!inputs.website.value.trim() || (inputs.email.value && inputs.phone.value)) return
@@ -283,12 +289,22 @@ function details(c, wins, back) {
   const lookUp = el('button', { type: 'button', className: 'main', onclick: async () => {
     if (!document.documentElement.dataset.finder) return say('This needs the KPPP award collector extension, version 1.8 or later, in Chrome. Install it, then refresh this page.', true)
     finding = lookUp.disabled = true
-    say(`Looking up ${c.name} on Google. This takes about 10 seconds.`)
-    try {
-      const f = await api('contacts', { name: c.name, google: await askExtension(`${c.name} Karnataka contact phone email`) })
-      if (!lookUp.isConnected) return say(`${c.name} was closed before its details arrived. Open it and try again.`, true)
+        try {
+      const f = {}, all = searches(name, c.contact)
+      // Version 1.8 stops with an error when a search finds nothing, which the narrower ones often do.
+      if (parseFloat(document.documentElement.dataset.finder) < 1.9) all.length = 1
+      for (const [i, words] of all.entries()) {
+        say(`Looking up ${name}: search ${i + 1} of up to ${all.length}. Each takes about 10 seconds.`)
+        const more = await api('contacts', { name, google: await askExtension(words) })
+        if (!lookUp.isConnected) return say(`${name} was closed before its details arrived. Open it and try again.`, true)
+        const isNew = ['website', 'phone', 'email', 'address'].some(k => more[k] && !f[k])
+        for (const k of ['website', 'phone', 'email', 'address']) f[k] ??= more[k]
+        if (isNew) f.source = [f.source, more.source].filter(Boolean).join(', ')
+        f.sure = i === 0 && more.sure
+        if (f.phone || f.email) break
+      }
       const names = { website: 'website', phone: 'phone', email: 'email', address: 'address' }, got = Object.keys(names).filter(k => f[k] && !inputs[k].value)
-      if (!got.length) return say(`Google shows no new details for ${c.name}. Try the links below.`)
+      if (!got.length) return say(f.phone || f.email ? `Nothing new found for ${name}.` : `No phone or email found for ${name}. It may not be listed online. ${all.length === 1 ? 'Update the extension to 1.9 to search further, or try' : 'Try'} the links below.`)
       for (const k of got) inputs[k].value = f[k]
       inputs.email_source.value ||= f.source
       const what = got.map(k => names[k]).join(', ')
@@ -306,8 +322,9 @@ function details(c, wins, back) {
     el('form', { oninput: () => { dirty = true }, onsubmit: ev => { ev.preventDefault(); save('Saved.') } },
       el('h3', {}, 'Contact details'),
       on && el('p', {}, lookUp),
-      el('p', { className: 'soft' }, 'KPPP does not publish these. Find details looks on Google and the company\'s website. You can also look on ', find('Google', 'https://www.google.com/search?q=', ' Karnataka contact phone email'), ', ', find('Google Maps', 'https://www.google.com/maps/search/?api=1&query=', ' Karnataka'), ' or ', find('IndiaMART', 'https://dir.indiamart.com/search.mp?ss=', ''),
-        '. If you paste its website, the app looks there for an email and phone number. Check that it is the same company.'),
+      el('p', { className: 'soft' }, 'KPPP does not publish these. Find details looks on Google and the company\'s website. It tries up to three searches, including business directories and social pages. You can also look on ', find('Google', 'https://www.google.com/search?q=', ' Karnataka contact phone email'), ', ', find('Google Maps', 'https://www.google.com/maps/search/?api=1&query=', ' Karnataka'), ', ', find('IndiaMART', 'https://dir.indiamart.com/search.mp?ss=', ''), ', ',
+        find('Justdial', 'https://www.google.com/search?q=', ' Karnataka site:justdial.com'), ', ', find('Facebook', 'https://www.facebook.com/search/pages/?q=', ''), ' or ', find('LinkedIn', 'https://www.linkedin.com/search/results/companies/?keywords=', ''),
+        '. A ', el('a', { href: GST, target: '_blank', rel: 'noreferrer' }, 'GST search by name'), ' can show the registered address. If you paste its website, the app looks there for an email and phone number. Check that it is the same company.'),
       el('div', { className: 'two' }, field('website', 'Website'), field('email_source', 'Where the details came from'), field('phone', 'Phone'), field('email', 'Email'), field('address', 'Address'), field('follow_up', 'Follow up on'), field('notes', 'Notes', 'all')),
       on && el('button', { className: 'main' }, 'Save')),
     el('h3', {}, 'What they won'),

@@ -38,8 +38,8 @@ function page(url, hops = 4) {
 
 const EMAIL = /[a-z0-9][a-z0-9._%+-]{0,63}@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/gi
 const NOT_EMAIL = /\.(png|jpe?g|gif|svg|webp|css|js)$|@(.*\.)?(example|domain|email|sentry|wixpress|yourdomain)\./i
-// Indian mobile and landline numbers.
-const PHONE = /(?<![\d.])(?:(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}|(?:\+91[\s-]?|0)\d{2,4}[\s-]\d{6,8})(?![\d.])/
+// Indian mobile and landline numbers. A landline has 10 digits after +91 or 0, split in many ways.
+const PHONE = /(?<!\d\.?)(?:(?:\+?91[\s-]?|0)?[6-9]\d{4}[\s-]?\d{5}|(?:\+91[\s-]?|0)(?=(?:[\s-]?\d){10}(?!\d))[1-8]\d{1,3}[\s-]?\d{2,4}[\s-]?\d{4})(?!\.?\d)/
 
 export function readContacts(html) {
   html = html.replace(/&#0*64;|&commat;/gi, '@')
@@ -61,8 +61,8 @@ function isOwnSite(name, host) {
 }
 
 // Works out a company's details from the visible text of a Google search for it: the business panel on the right, then its own
-// website, then what results from other sites (Facebook, LinkedIn, IndiaMART) show. sure: the panel is about this name, in Karnataka.
-export async function fromGoogle(name, { panel, website, results }, get) {
+// website, then what results from other sites (Facebook, LinkedIn, IndiaMART) and the shops beside Google's map show. sure: the panel is about this name, in Karnataka.
+export async function fromGoogle(name, { panel, website, results, text }, get) {
   const named = text => squash(text).includes(squash(name))
   panel = String(panel ?? '')
   const about = panel.split('\n').some(line => squash(line) === squash(name))
@@ -81,6 +81,9 @@ export async function fromGoogle(name, { panel, website, results }, get) {
   for (const b of own) add(readContacts(b.text), b.host)
   // Other sites may mean another company of this name, so a person has to look at those.
   if (!found.email && !found.phone) for (const b of blocks) { add(readContacts(b.text), b.host); found.sure = false }
+  // A shop in that list is its name on one line, then a few lines about it.
+  const lines = String(text ?? '').split('\n').map(l => l.trim()).filter(Boolean)
+  if (!found.email && !found.phone) lines.forEach((l, i) => { if (squash(l) === squash(name)) { add(readContacts(lines.slice(i + 1, i + 6).join('\n')), 'Google Maps'); found.sure = false } })
   if (site) found.source ??= site
   return found
 }

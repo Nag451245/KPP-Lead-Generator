@@ -138,6 +138,15 @@ test('extension: fills in and saves a company from Google', { timeout: 60000 }, 
   await page.getByText('Found and saved for ASHA TRADERS').waitFor({ timeout: 30000 })
   const [c] = listCompanies(db)
   assert.deepEqual([c.website, c.phone, c.email, c.address], ['https://www.ashatraders.invalid', '094480 66656', 'mail@ashatraders.invalid', '26, Vidya Nagar, Hubballi, Karnataka 580031'])
+  // Nothing about this one, then no results at all, then a shop beside the map. That could be another shop, so it is not saved.
+  saveAward(db, { portal: 'KPPP', tender_number: 'T2', tender_name: 'Laptops', item_code: 'I1', bidder_raw: 'RAVI( KEMPA COPIERS. )', bid_number: 'B2' })
+  await page.getByRole('button', { name: 'Dashboard', exact: true }).click()
+  await page.getByRole('button', { name: 'Leads', exact: true }).click()
+  await page.locator('.list button', { hasText: 'KEMPA' }).click()
+  await page.getByRole('button', { name: 'Find details' }).click()
+  await page.getByText('Found: phone.').waitFor({ timeout: 40000 })
+  assert.equal(await page.getByLabel('Phone').inputValue(), '098450 12345')
+  assert.equal(listCompanies(db).find(c => c.name.startsWith('KEMPA')).phone, null)
   assert.equal(page.context().pages().some(p => p.url().includes('/search')), false)
 })
 
