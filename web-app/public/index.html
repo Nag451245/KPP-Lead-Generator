@@ -248,8 +248,18 @@ const lane = c => (c.status !== 'active' ? 'closed' : c.stage ?? (c.email || c.p
 const L = { q: '', lane: '', id: null, open: false }
 function openLead(id) { Object.assign(L, { q: '', lane: '', id, open: true }); go('Leads') }
 // Typed but not saved.
-let dirty = false
+let dirty = false, finding = false
 const mayLeave = () => !dirty || confirm('Leave without saving what you typed?')
+
+const askExtension = words => new Promise((resolve, reject) => {
+  const done = e => {
+    if (e.source !== window || e.data?.type !== 'found-details') return
+    stop(); e.data.error ? reject(new Error(e.data.error)) : resolve(e.data.value)
+  }
+  const stop = () => { clearTimeout(timer); removeEventListener('message', done) }, timer = setTimeout(() => { stop(); reject(new Error('Google did not answer. Try again.')) }, 60000)
+  addEventListener('message', done)
+  postMessage({ type: 'find-details', words }, location.origin)
+})
 
 function details(c, wins, back) {
   const on = c.status === 'active'
@@ -268,15 +278,35 @@ function details(c, wins, back) {
       say(got.length ? `Found the ${got.join(' and ')} of ${c.name}. Check and select Save.` : 'No other contact details found on that website.')
     }).catch(e => say(`The website could not be read: ${e.message}`, true))
   }
+  const save = message => act(() => api('company', { id: c.id, ...Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value])) }), message)
+  // The extension looks on Google in this browser, and the app picks out the details. Only empty boxes are filled.
+  const lookUp = el('button', { type: 'button', className: 'main', onclick: async () => {
+    if (!document.documentElement.dataset.finder) return say('This needs the KPPP award collector extension, version 1.8 or later, in Chrome. Install it, then refresh this page.', true)
+    finding = lookUp.disabled = true
+    say(`Looking up ${c.name} on Google. This takes about 10 seconds.`)
+    try {
+      const f = await api('contacts', { name: c.name, google: await askExtension(`${c.name} Karnataka contact phone email`) })
+      if (!lookUp.isConnected) return say(`${c.name} was closed before its details arrived. Open it and try again.`, true)
+      const names = { website: 'website', phone: 'phone', email: 'email', address: 'address' }, got = Object.keys(names).filter(k => f[k] && !inputs[k].value)
+      if (!got.length) return say(`Google shows no new details for ${c.name}. Try the links below.`)
+      for (const k of got) inputs[k].value = f[k]
+      inputs.email_source.value ||= f.source
+      const what = got.map(k => names[k]).join(', ')
+      if (f.sure && !dirty) return save(`Found and saved for ${c.name}: ${what}.`)
+      dirty = true
+      say(`Found: ${what}. ${f.sure ? '' : 'This may be another company with a similar name. '}Check, then select Save.`)
+    } catch (e) { say(e.message, true) } finally { finding = lookUp.disabled = false }
+  } }, 'Find details')
   const stage = (value, label) => el('button', { type: 'button', disabled: !on, onclick: () => mayLeave() && act(() => api('stage', { id: c.id, stage: value }), `${c.name}: ${label.toLowerCase()}.`), aria: { pressed: (c.stage ?? null) === value } }, label)
   const block = (status, label) => el('button', { className: 'link', onclick: () => confirm(`Mark ${c.name} as "${label}"? It can never be emailed again. This cannot be undone.`) && act(() => api('block', { id: c.id, status }), 'Company blocked.') }, label)
   return [el('button', { className: 'back', onclick: back }, 'Back to the list'),
     el('h2', {}, c.name), el('p', { className: 'soft' }, [c.contact !== c.name && c.contact, `${plural(wins.length, 'award')} for your products`].filter(Boolean).join(', ')),
     on && (c.phone || c.email) && el('div', { className: 'stages' }, c.phone && el('a', { className: 'button main', href: `tel:${c.phone.replace(/[^+\d]/g, '')}` }, `Call ${c.phone}`), c.email && el('a', { className: 'button', href: `mailto:${encodeURIComponent(c.email)}` }, 'Write an email')),
     on ? el('div', { className: 'stages', role: 'group', aria: { label: 'Stage' } }, stage(null, 'New'), stage('contacted', 'Contacted'), stage('interested', 'Interested'), stage('closed', 'Closed')) : el('p', {}, `${words(c.status)}: this company is never emailed.`),
-    el('form', { oninput: () => { dirty = true }, onsubmit: ev => { ev.preventDefault(); act(() => api('company', { id: c.id, ...Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value])) }), 'Saved.') } },
+    el('form', { oninput: () => { dirty = true }, onsubmit: ev => { ev.preventDefault(); save('Saved.') } },
       el('h3', {}, 'Contact details'),
-      el('p', { className: 'soft' }, 'KPPP does not publish these. Look the company up on ', find('Google', 'https://www.google.com/search?q=', ' Karnataka contact phone email'), ', ', find('Google Maps', 'https://www.google.com/maps/search/?api=1&query=', ' Karnataka'), ' or ', find('IndiaMART', 'https://dir.indiamart.com/search.mp?ss=', ''),
+      on && el('p', {}, lookUp),
+      el('p', { className: 'soft' }, 'KPPP does not publish these. Find details looks on Google and the company\'s website. You can also look on ', find('Google', 'https://www.google.com/search?q=', ' Karnataka contact phone email'), ', ', find('Google Maps', 'https://www.google.com/maps/search/?api=1&query=', ' Karnataka'), ' or ', find('IndiaMART', 'https://dir.indiamart.com/search.mp?ss=', ''),
         '. If you paste its website, the app looks there for an email and phone number. Check that it is the same company.'),
       el('div', { className: 'two' }, field('website', 'Website'), field('email_source', 'Where the details came from'), field('phone', 'Phone'), field('email', 'Email'), field('address', 'Address'), field('follow_up', 'Follow up on'), field('notes', 'Notes', 'all')),
       on && el('button', { className: 'main' }, 'Save')),
@@ -483,7 +513,7 @@ async function poll() {
     if (waiting && $('#captcha').hidden) { $('#captcha').hidden = false; $('#captchaText').focus() }
     if (!waiting) $('#captcha').hidden = true
     // Never while someone is typing.
-    const changed = (last && last !== s.message) || (known !== undefined && known !== s.awards), typing = dirty || $('#view').contains(document.activeElement) && document.activeElement.matches('input, select, textarea')
+    const changed = (last && last !== s.message) || (known !== undefined && known !== s.awards), typing = dirty || finding || $('#view').contains(document.activeElement) && document.activeElement.matches('input, select, textarea')
     if (changed && !typing && ['Dashboard', 'Leads', 'Awards', 'History'].includes(current)) {
       await show()
       if (s.awards > known) say(`${plural(s.awards - known, 'new award')} arrived.`)

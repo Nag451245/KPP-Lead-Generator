@@ -2,7 +2,7 @@ import test from 'node:test'
 import http from 'node:http'
 import assert from 'node:assert/strict'
 import { createApp } from '../app.js'
-import { findContacts, readContacts } from '../contacts.js'
+import { findContacts, fromGoogle, readContacts } from '../contacts.js'
 import { NO_BID, isProduct, keepProducts, listAwards, listCompanies, money, openDb, parseDate, saveAward, siftTenders, splitBidder } from '../db.js'
 import { approveAndSend, createDrafts } from '../emails.js'
 import { workbook } from '../excel.js'
@@ -93,6 +93,19 @@ test('contacts are read from a company website, and never from inside the server
   assert.deepEqual(readContacts('<a href="tel:+919845012345">x</a> sales&#64;b.co.in'), { email: 'sales@b.co.in', phone: '+919845012345' })
   assert.deepEqual(readContacts('GST 29ABCDE1234F1Z5, 298800.00, tender 20261234567'), { email: null, phone: null })
   for (const url of ['http://127.0.0.1:1/', 'http://localhost:1/', 'http://169.254.169.254/', 'http://[::1]/', 'http://2130706433/', 'http://[::ffff:127.0.0.1]/', 'file:///etc/passwd', 'ftp://a.in/']) await assert.rejects(findContacts(url), /not public|not look right|ENOTFOUND/, url)
+})
+
+test('Google results: only this company, and saved unseen only when the panel is clearly its own', async () => {
+  const get = async url => { if (url.hostname !== 'www.somindra.in') throw new Error('no'); return { url, html: 'mail@somindra.in' } }
+  const panel = 'SOMINDRA MARKETING\n4.7\nAddress: 26, Vidya Nagar, Hubballi, Karnataka 580031\nPhone: 094480 66656\nHours: Open'
+  const own = 'CONTACT US\nSomindra Marketing\nhttps://www.somindra.in › contact_us\nTel : 0836-2370009'
+  assert.deepEqual(await fromGoogle('SOMINDRA MARKETING', { panel, website: 'https://www.google.com/goto?url=x', results: [own] }, get),
+    { website: 'https://www.somindra.in', address: '26, Vidya Nagar, Hubballi, Karnataka 580031', phone: '094480 66656', email: 'mail@somindra.in', source: 'Google, https://www.somindra.in/', sure: true })
+  // Another company's panel and website are left alone. A listing that names this one is only a suggestion.
+  const other = await fromGoogle('SIDDAGANGA COMPUTERS', { panel, website: 'https://x.in', results: ['Siddaganga Mutt\nhttps://siddagangamath.org\n080 23456789', 'Siddaganga Computers\nhttps://www.facebook.com › sc\n98450 12345'] }, get)
+  assert.deepEqual(other, { website: null, address: null, phone: '98450 12345', email: null, source: 'www.facebook.com', sure: false })
+  assert.equal((await fromGoogle('SOMINDRA MARKETING', { panel: panel.replace('Karnataka', 'Kerala') }, get)).sure, false)
+  assert.deepEqual(await fromGoogle('NOBODY', {}, get), { website: null, address: null, phone: null, email: null, source: null, sure: false })
 })
 
 test('with a password set, everything except the health check needs it', async t => {

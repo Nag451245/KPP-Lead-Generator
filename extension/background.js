@@ -28,10 +28,41 @@ const claim = (number, tab) => claims = claims.then(async () => {
   return true
 })
 
+// What a person would see of a Google search. The app works out which parts are the company's.
+function readGoogle() {
+  const text = (e, max) => (e?.innerText ?? '').slice(0, max)
+  const panel = document.querySelector('#rhs')
+  const website = [...panel?.querySelectorAll('a[href]') ?? []].find(a => /^website$/i.test(a.innerText.trim()))?.href
+  const results = [...document.querySelectorAll('a h3')].slice(0, 15).map(h => {
+    // The largest part of the page that holds this result only.
+    let e = h.closest('a')
+    while (e.parentElement && e.parentElement.querySelectorAll('a h3').length === 1) e = e.parentElement
+    return text(e, 1500)
+  })
+  return { panel: text(panel, 4000), website, results }
+}
+// One search in a tab of its own, only when the person asks for it. If Google wants something first, the tab stays open for them.
+async function google(words) {
+  const { id } = await chrome.tabs.create({ url: `https://www.google.com/search?hl=en&q=${encodeURIComponent(words)}`, active: false })
+  let page
+  try {
+    for (const end = Date.now() + 25000; (await chrome.tabs.get(id)).status !== 'complete' && Date.now() < end;) await sleep(300)
+    await sleep(1500)
+    page = (await chrome.scripting.executeScript({ target: { tabId: id }, func: readGoogle }))[0].result
+  } catch { /* A page the extension may not read, such as Google's consent page, or a closed tab. */ }
+  if (page?.panel || page?.results.length) {
+    await chrome.tabs.remove(id).catch(() => {})
+    return page
+  }
+  await chrome.tabs.update(id, { active: true }).catch(() => {})
+  throw new Error('Google showed no results. If it asks you something in the new tab, answer it there. Then select Find details again.')
+}
+
 const jobs = {
   // Timers in a page slow down when its tab is hidden; these do not.
   sleep: m => sleep(m.ms),
   claim: (m, tab) => claim(m.number, tab),
+  google: m => google(m.words),
   setup: () => call('kppp'),
   sift: m => call('kppp/sift', { tenders: m.tenders, status: m.status, days: m.days }),
   save: m => call('kppp/save', { category: m.category, tender: m.tender, winners: m.winners }),

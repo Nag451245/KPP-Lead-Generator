@@ -51,6 +51,40 @@ export function readContacts(html) {
   return { email: email ?? null, phone: phone ?? null }
 }
 
+const squash = s => String(s ?? '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '')
+// Words many companies share, so they do not show whose website it is.
+const COMMON = /^(shree|private|limited|india|indian|karnataka|bangalore|bengaluru|computers?|computing|systems?|solutions?|services?|technolog(y|ies)|infotech|infosys|electronics?|electricals?|enterprises?|marketing|trad(ers?|ing)|agenc(y|ies)|associates|corporation|company|engineers?|engineering|contractors?|suppliers?|office|automation|digital|institute|information|copiers?|stationer[sy]|industries|international|global|world|group)$/i
+function isOwnSite(name, host) {
+  const label = squash(host.replace(/^www\./, '').split('.')[0]), whole = squash(name)
+  return (label.length > 3 && (whole.startsWith(label) || label.startsWith(whole))) ||
+    name.split(/[^\p{L}\p{M}\p{N}]+/u).some(w => w.length > 4 && !COMMON.test(w) && label.includes(w.toLowerCase()))
+}
+
+// Works out a company's details from the visible text of a Google search for it: the business panel on the right, then its own
+// website, then what results from other sites (Facebook, LinkedIn, IndiaMART) show. sure: the panel is about this name, in Karnataka.
+export async function fromGoogle(name, { panel, website, results }, get) {
+  const named = text => squash(text).includes(squash(name))
+  panel = String(panel ?? '')
+  const about = panel.split('\n').some(line => squash(line) === squash(name))
+  const line = label => about ? new RegExp(`^\\s*${label}\\s*:\\s*(\\S.*)$`, 'mi').exec(panel)?.[1].trim() ?? null : null
+  const address = line('Address'), phone = /^[+\d][\d\s()-]{6,}/.exec(line('Phone') ?? '')?.[0].trim() ?? null
+  const blocks = (Array.isArray(results) ? results : []).map(String).filter(named).map(text => ({ text, host: /https?:\/\/([a-z0-9.-]+\.[a-z]{2,})/i.exec(text)?.[1].toLowerCase() })).filter(b => b.host)
+  // Google may hide the panel's link behind its own address. The results show theirs as text.
+  const linked = about && URL.canParse(website) && !/(^|\.)google\.[a-z.]+$/.test(new URL(website).hostname) ? website : null
+  const own = blocks.filter(b => isOwnSite(name, b.host)), site = linked ?? (own[0] ? `https://${own[0].host}` : null)
+  const found = { website: site, address, phone, email: null, source: about ? 'Google' : null, sure: about && /karnataka/i.test(address ?? '') }
+  const add = (c, source) => {
+    if ((c.email && !found.email) || (c.phone && !found.phone)) found.source = [found.source, source].filter(Boolean).join(', ')
+    found.email ??= c.email; found.phone ??= c.phone
+  }
+  if (site) await findContacts(site, get).then(c => add(c, c.source), () => {})
+  for (const b of own) add(readContacts(b.text), b.host)
+  // Other sites may mean another company of this name, so a person has to look at those.
+  if (!found.email && !found.phone) for (const b of blocks) { add(readContacts(b.text), b.host); found.sure = false }
+  if (site) found.source ??= site
+  return found
+}
+
 // Looks on the given page and, while something is missing, on up to two contact pages of the same site.
 export async function findContacts(website, get = page) {
   let start

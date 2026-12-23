@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright-core'
 import { createApp } from '../app.js'
-import { listAwards, listRuns, openDb } from '../db.js'
+import { listAwards, listCompanies, listRuns, openDb, saveAward } from '../db.js'
 import { startMock } from './mock-portal.js'
 
 const folder = fileURLToPath(new URL('../../extension', import.meta.url))
@@ -24,6 +24,7 @@ async function setUp(t, mockOptions, products) {
   const copy = join(mkdtempSync(join(tmpdir(), 'leads-ext-')), 'extension')
   cpSync(folder, copy, { recursive: true })
   for (const f of readdirSync(copy)) writeFileSync(join(copy, f), readFileSync(join(copy, f), 'utf8')
+    .replaceAll('https://www.google.com/*', 'http://localhost/*').replaceAll('https://www.google.com/', portal)
     .replaceAll('https://kppp.karnataka.gov.in/*', 'http://localhost/*').replaceAll('https://kppleadgenerator.netlify.app/*', 'http://127.0.0.1/*').replaceAll('https://kppleadgenerator.netlify.app', app).replace('value="365"', 'value="90"'))
   const browser = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'leads-profile-')), {
     ...process.platform === 'win32' ? { channel: 'msedge' } : {}, headless: false, ignoreDefaultArgs: ['--disable-extensions'],
@@ -126,6 +127,18 @@ test('extension: what was read before KPPP refuses is already in the app', { tim
   assert.equal(listRuns(db)[0].status, 'stopped')
   assert.match(listRuns(db)[0].notes, /stayed busy/)
   assert.deepEqual([...new Set(listAwards(db).map(a => a.tender_number))], ['RDPR/1'])
+})
+
+test('extension: fills in and saves a company from Google', { timeout: 60000 }, async t => {
+  const { db, page, logIn } = await setUp(t, {}, 'laptop')
+  saveAward(db, { portal: 'KPPP', tender_number: 'T1', tender_name: 'Laptops', item_code: 'I1', bidder_raw: 'ASHA RAO( ASHA TRADERS )', bid_number: 'B1' })
+  await logIn()
+  await page.getByRole('button', { name: 'Leads', exact: true }).click()
+  await page.getByRole('button', { name: 'Find details' }).click()
+  await page.getByText('Found and saved for ASHA TRADERS').waitFor({ timeout: 30000 })
+  const [c] = listCompanies(db)
+  assert.deepEqual([c.website, c.phone, c.email, c.address], ['https://www.ashatraders.invalid', '094480 66656', 'mail@ashatraders.invalid', '26, Vidya Nagar, Hubballi, Karnataka 580031'])
+  assert.equal(page.context().pages().some(p => p.url().includes('/search')), false)
 })
 
 test('extension: without a login nothing starts', { timeout: 60000 }, async t => {

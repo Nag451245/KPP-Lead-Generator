@@ -8,7 +8,8 @@ A future desktop app belongs in its own folder beside this one.
 They come from the KPPP portal, for all of Karnataka: the Chrome extension in `extension/` reads them in a person's own browser, and a copy of the app on a PC can read them itself. A person types the captcha.
 Once a day, awards of Bengaluru bodies are added from the open dataset [blr-tenders-bids](https://github.com/Vonter/blr-tenders-bids), without bid amounts. It is under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/): credit it, and if you publish a database built from it, share that under the same licence.
 Only tenders and items named like the products under Settings are kept.
-KPPP does not publish contact details. Under Leads, find the company's website with the links there. Paste its address, and the app reads the email and phone number from it for a person to check and save.
+KPPP does not publish contact details. Under Leads, **Find details** makes the Chrome extension look the company up on Google, in that person's browser and one company per click. The app picks out the website, phone, email and address. It saves them when Google's business panel has the same name and an address in Karnataka, and otherwise leaves them for a person to check.
+Or find the company's website with the links there. Paste its address, and the app reads the email and phone number from it for a person to check and save.
 
 **Products.** Under Settings, list the words you look for, such as `desktop, laptop, keyboard`. KPPP is searched for each word in the tender name (Advanced Search), under Goods, and email drafts go only to their winners.
 A tender with a general name, such as "Office items", is missed even if it includes laptops.

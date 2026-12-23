@@ -71,8 +71,11 @@ export function startMock(port = 0, { limit = 1000, notice = true, named = true,
   const d = days => new Date(Date.now() + days * 86400000).toLocaleDateString('en-GB').replaceAll('/', '-')
   const html = `<!doctype html><title>Mock portal</title><style>.sr{position:absolute;width:1px;overflow:hidden;clip:rect(0,0,0,0)}.pagination-next a::after{content:'»'}.ic{display:inline-block;width:16px;height:16px;background:#7526b0}[hidden]{display:none!important}.modal{position:fixed;inset:40px;background:#fff}</style><div id=app></div><div id=tip></div>
     <script>(${client})(${JSON.stringify({ closing: d(-5), old: d(-100), published: d(-15), ancient: d(-400), limit, notice, named, many, slow })})</script>`
+  // A Google search as people see it, with links hidden behind Google's own address.
+  const google = `<div id=rso><div><a href="/goto?url=x"><h3>CONTACT US</h3>Asha Traders<br>https://www.ashatraders.invalid › contact</a><p>Tel : 0836-2370009 Email : mail@ashatraders.invalid</p></div><div><a href="/goto?url=y"><h3>Other</h3>https://other.invalid</a></div></div>
+    <div id=rhs><h2>ASHA TRADERS</h2><p>4.7 stars</p><a href="https://www.google.com/goto?url=z">Website</a><div><b>Address:</b> 26, Vidya Nagar, Hubballi, Karnataka 580031</div><div><b>Phone:</b> 094480 66656</div></div>`
   let status = 200, asked = 0, popped = 0
-  const server = http.createServer((req, res, number = req.url === '/pop' && ++popped) => number ? setTimeout(() => res.writeHead(popBusy.includes(number) ? 503 : 200).end(), popSlow.includes(number) ? 6500 : 600) : req.url === '/slow' ? setTimeout(() => res.writeHead(busy.includes(++asked) ? 503 : stale.includes(asked) ? 202 : 200).end(), 600) : res.writeHead(status, { 'content-type': 'text/html; charset=utf-8' }).end(html))
+  const server = http.createServer((req, res, number = req.url === '/pop' && ++popped) => req.url.startsWith('/search') ? res.writeHead(200, { 'content-type': 'text/html' }).end(google) : number ? setTimeout(() => res.writeHead(popBusy.includes(number) ? 503 : 200).end(), popSlow.includes(number) ? 6500 : 600) : req.url === '/slow' ? setTimeout(() => res.writeHead(busy.includes(++asked) ? 503 : stale.includes(asked) ? 202 : 200).end(), 600) : res.writeHead(status, { 'content-type': 'text/html; charset=utf-8' }).end(html))
   return new Promise(ok => server.listen(port, '127.0.0.1', () => ok({
     url: `http://127.0.0.1:${server.address().port}/`, refuse: code => { status = code }, close: () => server.close() })))
 }

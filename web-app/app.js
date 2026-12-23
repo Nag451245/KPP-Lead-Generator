@@ -1,7 +1,7 @@
 import http from 'node:http'
 import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { findContacts } from './contacts.js'
+import { findContacts, fromGoogle } from './contacts.js'
 import { getSettings, listAwards, listCompanies, listEmails, listRuns, now, productPattern, productWords, saveTender, siftTenders } from './db.js'
 import { REQUIRED, approveAndSend, createDrafts, isEmail } from './emails.js'
 import { workbook } from './excel.js'
@@ -80,7 +80,7 @@ export function createApp({ db, collector, mailer, password, setupCode, open = f
   const post = {
     '/api/run': () => { collector.start() },
     '/api/stop': () => collector.stop(),
-    '/api/contacts': b => findContacts(String(b.website ?? '').trim()),
+    '/api/contacts': b => b.google ? fromGoogle(String(b.name ?? ''), b.google) : findContacts(String(b.website ?? '').trim()),
     '/api/captcha': b => collector.answer(b.text),
     '/api/company': b => {
       const c = activeCompany(b.id)
