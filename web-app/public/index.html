@@ -74,19 +74,21 @@
   .rows li + li { border-top: 1px solid var(--line) } .rows li > div { min-width: 0 } .rows .due { font-weight: 650 }
   .bars { list-style: none; margin: 10px 0 0; padding: 0 } .bars button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 12px; width: calc(100% + 12px); margin: 0 -6px; border: 0; background: none; padding: 7px 6px; text-align: left; white-space: normal } .bars .rail { grid-column: 1 / -1 }
   .figures { display: flex; flex-wrap: wrap; gap: 8px 40px; margin: 14px 0 30px } .figures div { display: flex; flex-direction: column-reverse } .figures dd { margin: 0; font-size: 26px; font-weight: 650; line-height: 1.25 } .figures dt { color: var(--soft) }
+  .pages { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 12px 0 24px } .pages .soft { margin-right: auto; padding-right: 10px } .pages button { padding: 7px 12px; min-width: 40px; font-variant-numeric: tabular-nums }
+  .pages [aria-current] { background: var(--main); border-color: var(--main); color: var(--on-main); font-weight: 600 }
   .actions { display: contents }
   [hidden] { display: none !important }
   @media (max-width: 860px) { .cols.main { grid-template-columns: minmax(0, 1fr) } .flow { grid-template-columns: minmax(0, 1fr) } .flow button { grid-template-columns: 48px minmax(0, 1fr); align-items: center; padding: 9px 14px } .flow b { font-size: 22px } .flow .rail, .flow .soft { display: none } .flow button + button { border-left: 0; border-top: 1px solid var(--line) }
     .leads { grid-template-columns: minmax(0, 1fr) } .leads:not(.open) .lead, .leads.open .list, .lanes.open, .bar.open { display: none } .lead .back { display: inline-block } }
   @media (max-width: 640px) {
-    .wrap { padding: 0 16px } h1 { flex-basis: 100%; font-size: 23px } .bar label { max-width: none; flex-basis: 45% } nav button { padding: 9px 11px }
+    .pages .soft { flex-basis: 100% } .wrap { padding: 0 16px } h1 { flex-basis: 100%; font-size: 23px } .bar label { max-width: none; flex-basis: 45% } nav button { padding: 9px 11px }
     /* A row becomes a card, with each value beside its heading. */
     thead { display: none } table, tbody, tr, td { display: block } tr { padding: 10px 14px; border-bottom: 1px solid var(--line) } tr:last-child { border: 0 }
     td { display: grid; grid-template-columns: 108px minmax(0, 1fr); gap: 10px; padding: 4px 0; border: 0; overflow-wrap: anywhere } td.num { text-align: left; white-space: normal } td:empty { display: none }
     td::before { content: attr(data-label); color: var(--soft); font-size: 14px } td[data-label=""] { display: block }
   }
   @media print {
-    :root { color-scheme: light; --bg: #fff } .top, .bar, #note, .screen { display: none !important } main.wrap { max-width: none; padding: 0 }
+    :root { color-scheme: light; --bg: #fff } .top, .bar, #note, .pages, .screen { display: none !important } main.wrap { max-width: none; padding: 0 }
     .scroll { overflow: visible; border: 0 } table { font-size: 11px } tr, .bars li { break-inside: avoid } * { print-color-adjust: exact }
   }
 </style>
@@ -172,12 +174,42 @@ const count = n => n.toLocaleString('en-IN')
 const rupees = n => (n >= 1e7 ? `₹${(n / 1e7).toFixed(2)} crore` : n >= 1e5 ? `₹${(n / 1e5).toFixed(2)} lakh` : `₹${count(n)}`)
 const td = (content, className = '') => el('td', { className }, content ?? '')
 const two = (first, second) => el('div', {}, first, second && el('div', { className: 'soft' }, second))
+// Long lists are shown in pages. The page someone is on survives a refresh of the list, until they go to another section.
+const PAGE = 15, pageOf = new Map()
+function paged(items, key, show, start = 0) {
+  const last = Math.max(0, Math.ceil(items.length / PAGE) - 1), bar = el('div', { className: 'pages', role: 'navigation', hidden: !last, aria: { label: 'Pages' } })
+  const turn = to => {
+    pageOf.set(key, to); bar.draw()
+    bar.querySelector('[aria-current]').focus({ preventScroll: true })
+    if (bar.parentElement.getBoundingClientRect().top < 0) bar.parentElement.scrollIntoView()
+  }
+  bar.draw = everything => {
+    const at = Math.min(pageOf.get(key) ?? start, last), step = (label, to) => el('button', { type: 'button', disabled: to < 0 || to > last, onclick: () => turn(to) }, label)
+    show(everything ? items : items.slice(at * PAGE, (at + 1) * PAGE))
+    const near = [...Array(last + 1).keys()].filter(i => i === 0 || i === last || Math.abs(i - at) < 2)
+    bar.replaceChildren(el('span', { className: 'soft' }, `${count(at * PAGE + 1)} to ${count(Math.min(items.length, (at + 1) * PAGE))} of ${count(items.length)}`), step('Previous', at - 1),
+      ...near.flatMap((i, n) => [n && i - near[n - 1] > 1 ? '…' : '', el('button', { type: 'button', onclick: () => turn(i), aria: { label: `Page ${i + 1}`, ...i === at && { current: 'page' } } }, count(i + 1))]).filter(Boolean), step('Next', at + 1))
+  }
+  bar.draw()
+  return bar
+}
+// Paper gets the whole list.
+for (const [event, everything] of [['beforeprint', true], ['afterprint', false]]) addEventListener(event, () => document.querySelectorAll('.pages').forEach(bar => bar.draw(everything)))
+
+// A row may be a function that makes it, so that a long list draws only the page on screen.
 function table(heads, rows, empty) {
   if (!rows.length) return el('div', { className: 'scroll empty' }, empty)
-  for (const row of rows) [...row.cells].forEach((cell, i) => { cell.dataset.label = heads[i].replace('#', '') })
-  return el('div', { className: 'scroll' }, el('table', {},
+  const made = new Map(), make = row => {
+    if (!made.has(row)) {
+      made.set(row, typeof row === 'function' ? row() : row);
+      [...made.get(row).cells].forEach((cell, i) => { cell.dataset.label = heads[i].replace('#', '') })
+    }
+    return made.get(row)
+  }
+  const body = el('tbody'), pages = paged(rows, `${heads}|${query()}|${L.id}`, some => body.replaceChildren(...some.map(make)))
+  return el('div', {}, el('div', { className: 'scroll' }, el('table', {},
     el('thead', {}, el('tr', {}, heads.map(h => el('th', { scope: 'col', className: h.startsWith('#') ? 'num' : '' }, h.replace('#', ''))))),
-    el('tbody', {}, rows)))
+    body)), pages)
 }
 
 // Counting
@@ -232,11 +264,10 @@ async function filtered(draw, extra) {
 const excel = () => el('button', { className: 'main', onclick: () => { location.href = `/awards.xlsx?${query()}` } }, 'Download Excel')
 // KPPP shows no award date, so the row says which day it is.
 const when = a => two(date(a.award_date), el('span', {}, !a.awarded && (a.closing ? 'Bids closed' : 'First seen'), a.status !== 'Awarded' && [el('br'), a.status]))
-// shortcut: the page shows 500 rows at most, add paging when people need to scroll further. Excel has them all.
-const awardTable = rows => [table(['Date', 'Tender', 'Department', 'Item', 'Winner', 'Contact', '#Tender estimate', '#Winning bid'], rows.slice(0, 500).map(a => el('tr', {},
+const awardTable = rows => [table(['Date', 'Tender', 'Department', 'Item', 'Winner', 'Contact', '#Tender estimate', '#Winning bid'], rows.map(a => () => el('tr', {},
     td(when(a), 'day'), td(two(el('div', { className: 'clamp', title: a.tender_name }, a.tender_name), a.tender_number)), td(two(a.entity, a.category)),
     td(a.item_name || a.item_code), td(two(el('button', { className: 'link', onclick: () => openLead(a.company_id) }, a.company), a.bidder !== a.company && a.bidder)), td(contact(a)), td(a.est_value ? rupees(a.est_value) : '', 'num'), td(a.bid_amount ? bid(a.bid_amount) : el('span', { className: 'soft' }, 'Not known'), 'num'))),
-  'No awards match these filters.'), rows.length > 500 && el('p', { className: 'soft' }, `Showing the newest 500 of ${count(rows.length)}. Excel has them all.`)]
+  'No awards match these filters.')]
 const source = () => el('p', { className: 'soft' }, 'KPPP does not show award dates, so its awards are listed by the day the bids closed. Bengaluru awards without a winning bid come from ', el('a', { href: 'https://github.com/Vonter/blr-tenders-bids', target: '_blank', rel: 'noreferrer' }, 'blr-tenders-bids'),
   ' (ODbL). The tender estimate is the department\'s own figure.')
 // A winner's email and phone, or a way to add them.
@@ -387,12 +418,14 @@ const views = {
       for (const e of [box, lanes, search]) e.classList.toggle('open', L.open)
       lanes.replaceChildren(...Object.entries({ '': 'All', ...LANES }).map(([key, label]) => el('button', { onclick: () => { if (!mayLeave()) return; L.lane = key; L.id = null; fill() }, aria: { pressed: L.lane === key } },
         label, el('b', {}, count(key ? found.filter(c => lane(c) === key).length : found.length)))))
-      // shortcut: the list shows 200 companies at most, search to reach the others.
-      list.replaceChildren(shown.length ? el('ul', {}, shown.slice(0, 200).map(c => {
+      const ul = el('ul'), at = shown.findIndex(c => c.id === L.id)
+      // Without a search, the list opens at the page of the selected company.
+      const pages = paged(shown, `leads|${L.lane}|${L.q}`, some => ul.replaceChildren(...some.map(c => {
         const [win] = wins.get(c.id) ?? []
         return el('li', {}, el('button', { onclick: () => select(c.id), aria: c.id === L.id ? { current: 'true' } : {} }, el('b', {}, c.name), el('span', { className: 'soft' }, win ? date(win.award_date).slice(0, -5) : ''),
           el('span', { className: 'soft' }, win ? win.item_name || win.tender_name : 'No awards'), el('span', { className: 'soft' }, c.follow_up && lane(c) !== 'closed' ? `Follow up ${date(c.follow_up).slice(0, -5)}` : L.lane ? '' : LANES[lane(c)])))
-      })) : el('div', { className: 'scroll empty' }, 'No companies here.'), shown.length > 200 ? el('p', { className: 'soft' }, 'Showing the first 200. Search to narrow the list.') : '')
+      })), L.q || at < 0 ? 0 : Math.floor(at / PAGE))
+      list.replaceChildren(...shown.length ? [ul, pages] : [el('div', { className: 'scroll empty' }, 'No companies here.')])
       const c = all.find(c => c.id === L.id)
       if (lead.dataset.id !== String(c?.id)) { lead.dataset.id = c?.id; dirty = false; lead.replaceChildren(...(c ? details(c, wins.get(c.id) ?? [], () => { if (mayLeave()) { dirty = false; L.open = false; lead.dataset.id = ''; fill() } }) : [el('p', { className: 'soft' }, 'Select a company to see its details.')]).filter(Boolean)) }
     }
@@ -469,7 +502,7 @@ async function show() {
 }
 function go(name) {
   if (!mayLeave()) return
-  current = name; dirty = false; say()
+  current = name; dirty = false; pageOf.clear(); say()
   document.querySelectorAll('nav button').forEach(b => (b.textContent === name ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')))
   scrollTo(0, 0)
   show().catch(e => say(e.message, true))

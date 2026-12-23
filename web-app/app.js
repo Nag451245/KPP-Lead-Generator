@@ -8,7 +8,7 @@ import { workbook } from './excel.js'
 
 const PAGE = new URL('./public/index.html', import.meta.url)
 const KPPP = JSON.parse(readFileSync(new URL('./portals/kppp.json', import.meta.url), 'utf8'))
-// shortcut: the screen shows the newest 500 awards, add paging when searching is not enough. Excel has them all.
+// What /api/awards answers with when no limit is given. The app's own page asks for all.
 const SCREEN_LIMIT = 500
 
 const SESSION_DAYS = 30
