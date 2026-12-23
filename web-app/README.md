@@ -10,7 +10,7 @@ Once a day, awards of Bengaluru bodies are added from the open dataset [blr-tend
 Only tenders and items named like the products under Settings are kept.
 KPPP does not publish contact details. Under Leads, find the company's website with the links there. Paste its address, and the app reads the email and phone number from it for a person to check and save.
 
-**Products.** Under Settings, list the words you look for, such as `desktop, laptop, keyboard`. KPPP is searched for each word in the tender name (Advanced Search), under Goods with status Awarded, and email drafts go only to their winners.
+**Products.** Under Settings, list the words you look for, such as `desktop, laptop, keyboard`. KPPP is searched for each word in the tender name (Advanced Search), under Goods, and email drafts go only to their winners.
 A tender with a general name, such as "Office items", is missed even if it includes laptops.
 
 **Dashboard** shows whom to contact today (follow-ups that are due, then the biggest wins), where every lead stands, and what is bought by whom.
@@ -53,6 +53,8 @@ Netlify serves the page and passes data requests on to Render. If the Render add
 **Where KPPP opens.** Checked on 22 December 2026: one of 40 servers around the world connected, in India. Render, AWS in the US and Google Cloud Run in Mumbai did not. It does open on an ordinary PC in India.
 So the Chrome extension in `extension/` collects inside the KPPP page of a person's own browser and sends the winners to the live app, using that browser's login.
 To add it: download and extract the repository, open `chrome://extensions`, switch on Developer mode, select **Load unpacked** and choose the `extension` folder. Log in to the app in the same Chrome, open KPPP's tender search, select **Collect** and type the captcha.
+Before collecting, choose the tender status (Awarded, Evaluation Completed or both) and how far back the bids closed: a month, 6 months or a year. Tenders already read are skipped, and one kept as Evaluation Completed becomes Awarded once KPPP lists it so. Email drafts wait for the award.
+KPPP shows no award date, so the app sorts and filters by the day the bids closed.
 It opens only the items that match My products, or every item when a tender has none named like them.
 It gets labels, column names and pauses from `portals/kppp.json` through `GET /api/kppp`, so most corrections need only a push. Changes to the extension itself need a new download.
 A PC with Node 24 can also run the whole app with `Start on my computer.bat`; that data stays on the PC.

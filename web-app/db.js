@@ -30,7 +30,7 @@ export function openDb(file) {
       grp TEXT NOT NULL, item_code TEXT NOT NULL, item_name TEXT, quantity TEXT,
       bidder_raw TEXT NOT NULL, bidder TEXT, company_id INTEGER NOT NULL REFERENCES companies(id),
       bid_number TEXT NOT NULL, bid_amount TEXT, negotiated_amount TEXT,
-      awarded TEXT, est_value INTEGER,
+      awarded TEXT, est_value INTEGER, status TEXT,
       UNIQUE (portal, tender_number, grp, item_code, bid_number));
     CREATE TABLE IF NOT EXISTS tenders_done (
       portal TEXT NOT NULL, tender_number TEXT NOT NULL, done_on TEXT NOT NULL,
@@ -48,7 +48,7 @@ export function openDb(file) {
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `)
   // Databases made before these columns existed.
-  for (const [table, cols] of [['awards', ['awarded TEXT', 'est_value INTEGER']], ['companies', ['phone TEXT', 'website TEXT', 'address TEXT', 'stage TEXT', 'notes TEXT', 'follow_up TEXT']]]) {
+  for (const [table, cols] of [['awards', ['awarded TEXT', 'est_value INTEGER', 'status TEXT']], ['companies', ['phone TEXT', 'website TEXT', 'address TEXT', 'stage TEXT', 'notes TEXT', 'follow_up TEXT']]]) {
     const have = db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name)
     for (const c of cols) if (!have.includes(c.split(' ')[0])) db.exec(`ALTER TABLE ${table} ADD COLUMN ${c}`)
   }
@@ -127,13 +127,13 @@ export function saveAward(db, a) {
     // Full details read from the portal replace the open dataset's short version.
     if (a.bid_number !== NO_BID) db.prepare('DELETE FROM awards WHERE portal = ? AND tender_number = ? AND bid_number = ?').run(a.portal, tidy(a.tender_number), NO_BID)
     const { changes } = db.prepare(`INSERT INTO awards (first_seen, portal, tender_number, tender_name, category, entity, location,
-        published, closing, grp, item_code, item_name, quantity, bidder_raw, bidder, company_id, bid_number, bid_amount, negotiated_amount, awarded, est_value)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        published, closing, grp, item_code, item_name, quantity, bidder_raw, bidder, company_id, bid_number, bid_amount, negotiated_amount, awarded, est_value, status)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT (portal, tender_number, grp, item_code, bid_number) DO NOTHING`)
       .run(now(), a.portal, tidy(a.tender_number), tidy(a.tender_name), a.category ?? '', tidy(a.entity), tidy(a.location),
         tidy(a.published), tidy(a.closing), tidy(a.grp), tidy(a.item_code) || tidy(a.item_name), tidy(a.item_name), tidy(a.quantity),
         a.bidder_raw, person, id, tidy(a.bid_number), tidy(a.bid_amount), tidy(a.negotiated_amount),
-        a.awarded ?? known?.awarded ?? null, a.est_value ?? known?.est_value ?? null)
+        a.awarded ?? known?.awarded ?? null, a.est_value ?? known?.est_value ?? null, a.status ?? 'Awarded')
     db.exec('COMMIT')
     return changes === 1
   } catch (e) {
@@ -143,7 +143,10 @@ export function saveAward(db, a) {
 }
 
 // Of one page of the portal's results, the tenders worth opening. stop: the rest of the list is too old to look at.
-export function siftTenders(db, { id, windowDays }, tenders) {
+// A tender kept earlier as Evaluation Completed becomes Awarded when it shows up in KPPP's list of awarded ones.
+// shortcut: its winners are not read again, do that if KPPP turns out to change them between the two.
+export function siftTenders(db, { id, windowDays }, tenders, status) {
+  if (status === 'Awarded') for (const t of tenders) db.prepare("UPDATE awards SET status = 'Awarded' WHERE portal = ? AND tender_number = ? AND status <> 'Awarded'").run(id, t.tender_number)
   const oldest = new Date(Date.now() - windowDays * 86400000)
   // shortcut: results come newest published first and tenders are taken to stay open for 90 days at most, raise it if long ones are missed.
   const tooOld = new Date(oldest - 90 * 86400000)
@@ -167,16 +170,19 @@ export function saveTender(db, { id }, category, tender, winners) {
   return added
 }
 
-// award_date is a YYYY-MM-DD day. Awards read from the portal have no award date, so the day we first saw them stands in.
-const AWARD_DATE = "coalesce(a.awarded, substr(a.first_seen, 1, 10))"
+// award_date is a YYYY-MM-DD day. The portal shows no award date, so the day the bids closed (DD-MM-YYYY there) stands in, or else the day we first saw it.
+const AWARD_DATE = `coalesce(a.awarded, CASE WHEN a.closing GLOB '[0-9][0-9]-[0-9][0-9]-[0-9][0-9][0-9][0-9]*'
+  THEN substr(a.closing, 7, 4) || '-' || substr(a.closing, 4, 2) || '-' || substr(a.closing, 1, 2) END, substr(a.first_seen, 1, 10))`
+const STATUS = "coalesce(a.status, 'Awarded')"
 const NAMES = "a.tender_name || ' ' || a.item_name"
-export const listAwards = (db, { q = '', from = '', to = '', entity = '', category = '', products = '' } = {}, limit = -1) => db.prepare(`
-  SELECT a.*, ${AWARD_DATE} AS award_date, c.name AS company, c.email, c.phone FROM awards a JOIN companies c ON c.id = a.company_id
+export const listAwards = (db, { q = '', from = '', to = '', entity = '', category = '', products = '', status = '' } = {}, limit = -1) => db.prepare(`
+  SELECT a.*, ${AWARD_DATE} AS award_date, ${STATUS} AS status, c.name AS company, c.email, c.phone FROM awards a JOIN companies c ON c.id = a.company_id
   WHERE instr(lower(a.tender_number || ' ' || a.tender_name || ' ' || a.entity || ' ' || a.location || ' ' || c.name || ' ' || a.bidder || ' ' || a.item_name), lower(:q)) > 0
     AND (:from = '' OR ${AWARD_DATE} >= :from) AND (:to = '' OR ${AWARD_DATE} <= :to)
     AND (:entity = '' OR a.entity = :entity) AND (:category = '' OR a.category = :category)
+    AND (:status = '' OR ${STATUS} = :status)
     AND (:products = '' OR is_product(${NAMES}, :words))
-  ORDER BY award_date DESC, a.id DESC LIMIT :limit`).all({ q, from, to, entity, category, products, limit, words: getSettings(db).products })
+  ORDER BY award_date DESC, a.id DESC LIMIT :limit`).all({ q, from, to, entity, category, products, status, limit, words: getSettings(db).products })
 
 export const listCompanies = db => db.prepare(`
   SELECT c.*, (SELECT count(*) FROM awards a WHERE a.company_id = c.id) AS awards_won,

@@ -3,6 +3,7 @@
   "url": "https://kppp.karnataka.gov.in/#/portal/searchTender/live",
   "categories": ["Goods"],
   "status": "Awarded",
+  "statuses": ["Awarded", "Evaluation Completed"],
   "windowDays": 365,
   "sessions": 3,
   "extraSessionsFrom": 6,

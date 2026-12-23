@@ -24,7 +24,7 @@ async function setUp(t, mockOptions, products) {
   const copy = join(mkdtempSync(join(tmpdir(), 'leads-ext-')), 'extension')
   cpSync(folder, copy, { recursive: true })
   for (const f of readdirSync(copy)) writeFileSync(join(copy, f), readFileSync(join(copy, f), 'utf8')
-    .replaceAll('https://kppp.karnataka.gov.in/*', 'http://localhost/*').replaceAll('https://kppleadgenerator.netlify.app/*', 'http://127.0.0.1/*').replaceAll('https://kppleadgenerator.netlify.app', app))
+    .replaceAll('https://kppp.karnataka.gov.in/*', 'http://localhost/*').replaceAll('https://kppleadgenerator.netlify.app/*', 'http://127.0.0.1/*').replaceAll('https://kppleadgenerator.netlify.app', app).replace('value="365"', 'value="90"'))
   const browser = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'leads-profile-')), {
     ...process.platform === 'win32' ? { channel: 'msedge' } : {}, headless: false, ignoreDefaultArgs: ['--disable-extensions'],
     args: ['--headless=new', `--disable-extensions-except=${copy}`, `--load-extension=${copy}`] })
@@ -62,7 +62,9 @@ test('extension: one captcha, every winner, sent to the app', { timeout: 120000 
   assert.match(log, /laptop: page 1 has 3 tenders/)
   assert.match(log, /RDPR\/1: \d winners read, \d new\. Sent to the app/)
   const [run] = listRuns(db)
-  assert.deepEqual([run.status, run.found, run.added, run.skipped, run.failed, run.notes], ['finished', 6, 5, 3, 0, ''])
+  assert.deepEqual([run.status, run.found, run.added, run.skipped, run.failed, run.notes], ['finished', 7, 6, 3, 0, ''])
+  assert.equal(run.category, 'Chrome extension: Awarded and Evaluation Completed, last 90 days')
+  assert.deepEqual(listAwards(db, { status: 'Evaluation Completed' }).map(a => a.tender_number), ['EC/1'])
   const a = listAwards(db).find(a => a.tender_number === 'RDPR/1' && a.item_code === 'LP-1001' && a.bid_number === 'B2')
   // The pop-up first shows the previous item's winner; that one must not be saved for this item.
   assert.deepEqual(listAwards(db).filter(a => a.grp === 'Second').map(a => a.bid_number), ['B1'])
@@ -93,12 +95,26 @@ test('extension: waits and carries on when KPPP is busy', { timeout: 120000 }, a
   await press(page)
   assert.equal(await untilFinished(db, page), 1)
   const [run] = listRuns(db)
-  assert.deepEqual([run.status, run.found, run.added, run.failed, run.notes], ['finished', 6, 5, 0, ''])
+  assert.deepEqual([run.status, run.found, run.added, run.failed, run.notes], ['finished', 7, 6, 0, ''])
   // A busy pop-up repeats only that item, not the whole tender.
   const log = JSON.parse(await page.evaluate(() => sessionStorage.getItem('leads-log')))
   assert.equal(log.filter(l => l.includes('Tender Number "RDPR/1"')).length, 1)
   assert.equal(log.filter(l => l.includes('error 503). Break')).length, 5)
   assert.equal(log.filter(l => l.includes('slowly. Break')).length, 1)
+})
+
+// Searches as above. The second product shows the first one's result again, which has its name too; then a tender gets the wrong results four times, and the next one too.
+test('extension: never trusts the results of another search', { timeout: 120000 }, async t => {
+  const { db, page, portal, logIn } = await setUp(t, { stale: [3, 5, 6, 7, 8, 9, 10, 11, 12] }, 'laptop, printer')
+  await logIn()
+  await page.goto(portal)
+  await press(page)
+  await untilFinished(db, page)
+  const [run] = listRuns(db)
+  assert.equal(run.status, 'stopped')
+  assert.equal(run.failed, 1)
+  assert.match(run.notes, /BNU\/2: KPPP kept showing.*\n.*wrong results, so the run stopped/)
+  assert.deepEqual([...new Set(listAwards(db).map(a => a.tender_number))], ['RDPR/1'])
 })
 
 test('extension: what was read before KPPP refuses is already in the app', { timeout: 120000 }, async t => {

@@ -30,7 +30,7 @@ async function* awardedRows(file, products) {
 export function saveRow(db, r) {
   const winners = JSON.parse(r.biddersJson || '[]')
   const awarded = r.awardedDate?.slice(0, 10) ?? null, est_value = r.estimatedValue > 0 ? Math.round(Number(r.estimatedValue)) : null
-  db.prepare("UPDATE awards SET awarded = ?, est_value = ? WHERE portal = 'KPPP' AND tender_number = ? AND awarded IS NULL").run(awarded, est_value, r.tenderNumber)
+  db.prepare("UPDATE awards SET awarded = ?, est_value = ?, status = 'Awarded' WHERE portal = 'KPPP' AND tender_number = ? AND awarded IS NULL").run(awarded, est_value, r.tenderNumber)
   // Tenders already held, from here or in full from the portal, are otherwise left alone.
   if (!winners.length || db.prepare("SELECT 1 FROM awards WHERE portal = 'KPPP' AND tender_number = ?").get(r.tenderNumber)) return 0
   return winners.filter((bidder_raw, i) => saveAward(db, {

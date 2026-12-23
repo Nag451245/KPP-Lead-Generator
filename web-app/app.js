@@ -25,7 +25,7 @@ function hasSession(cookies, password) {
 }
 // Programs may send the password with each request instead (HTTP Basic, any user name).
 const basicPassword = header => Buffer.from(header.replace(/^Basic /i, ''), 'base64').toString().replace(/^[^:]*:/, '')
-const filters = url => Object.fromEntries(['q', 'from', 'to', 'entity', 'category', 'products'].map(k => [k, url.searchParams.get(k) ?? '']))
+const filters = url => Object.fromEntries(['q', 'from', 'to', 'entity', 'category', 'products', 'status'].map(k => [k, url.searchParams.get(k) ?? '']))
 
 async function readJson(req) {
   let body = ''
@@ -76,6 +76,7 @@ export function createApp({ db, collector, mailer, password, setupCode, open = f
     '/api/kppp': () => ({ config: kppp, words: productWords(getSettings(db).products), pattern: productPattern(getSettings(db).products).source }),
   }
 
+  const knownStatus = s => { if (s != null && !kppp.statuses.includes(s)) throw new Error('Unknown tender status') }
   const post = {
     '/api/run': () => { collector.start() },
     '/api/stop': () => collector.stop(),
@@ -105,9 +106,16 @@ export function createApp({ db, collector, mailer, password, setupCode, open = f
       if (!['opted_out', 'bounced'].includes(b.status)) throw new Error('Unknown status')
       db.prepare('UPDATE companies SET status = ? WHERE id = ?').run(b.status, activeCompany(b.id).id)
     },
-    '/api/kppp/sift': b => { heard = Date.now(); return siftTenders(db, kppp, b.tenders) },
+    '/api/kppp/sift': b => {
+      knownStatus(b.status)
+      const windowDays = b.days ?? kppp.windowDays
+      if (!Number.isInteger(windowDays) || windowDays < 1 || windowDays > 730) throw new Error('Choose 1 to 730 days')
+      heard = Date.now()
+      return siftTenders(db, { ...kppp, windowDays }, b.tenders, b.status)
+    },
     '/api/kppp/save': b => {
       if (!kppp.categories.includes(b.category)) throw new Error('Unknown category')
+      knownStatus(b.tender?.status)
       heard = Date.now()
       return { added: saveTender(db, kppp, b.category, b.tender, b.winners) }
     },
@@ -116,7 +124,7 @@ export function createApp({ db, collector, mailer, password, setupCode, open = f
       heard = 0
       const n = k => Math.max(0, Math.trunc(Number(b[k])) || 0)
       db.prepare('INSERT INTO runs (started, portal, category, found, added, skipped, failed, status, notes) VALUES (?,?,?,?,?,?,?,?,?)')
-        .run(now(), kppp.id, 'Chrome extension', n('found'), n('added'), n('skipped'), n('failed'), b.status, String(b.notes ?? '').slice(0, 5000))
+        .run(now(), kppp.id, b.statuses ? `Chrome extension: ${kppp.statuses.filter(s => b.statuses.includes(s)).join(' and ')}, last ${n('days')} days` : 'Chrome extension', n('found'), n('added'), n('skipped'), n('failed'), b.status, String(b.notes ?? '').slice(0, 5000))
     },
     '/api/drafts': () => ({ created: createDrafts(db) }),
     '/api/approve': b => approveAndSend(db, mailer, b.ids, b.approvedBy, persist),

@@ -33,7 +33,7 @@ const jobs = {
   sleep: m => sleep(m.ms),
   claim: (m, tab) => claim(m.number, tab),
   setup: () => call('kppp'),
-  sift: m => call('kppp/sift', { tenders: m.tenders }),
+  sift: m => call('kppp/sift', { tenders: m.tenders, status: m.status, days: m.days }),
   save: m => call('kppp/save', { category: m.category, tender: m.tender, winners: m.winners }),
   finish: m => call('kppp/finish', m.run),
 }

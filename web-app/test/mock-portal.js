@@ -7,10 +7,10 @@ const client = ({ closing, old, published, ancient, limit, notice, named, many, 
   const dept = 'Rural Development and Panchayat Raj Department'
   const T = (n, name, cat, close = closing, pub = published, est = '---') => ({ n, name, cat, close, pub, est })
   const tenders = [T('RDPR/1', 'DESKTOP LAPTOP PRINTER', 'Goods', closing, published, '212672.18'), T('RDPR/1/CALL-2', 'Laptop bags', 'Goods', old), T('BNU/2', 'Supply of Printers', 'Goods'),
-    T('BNU/3', 'Printers and monitoring of roads', 'Goods'), T('BNU/BAD', 'Monitoring service', 'Goods'), T('X/OLD', 'Old laptops', 'Goods', ancient, ancient), T('X/OLDER', 'Older laptops', 'Goods', ancient, ancient), T('W/1', 'Road repair', 'Works')]
+    T('BNU/3', 'Printers and monitoring of roads', 'Goods'), T('BNU/BAD', 'Monitoring service', 'Goods'), T('X/OLD', 'Old laptops', 'Goods', ancient, ancient), T('X/OLDER', 'Older laptops', 'Goods', ancient, ancient), T('W/1', 'Road repair', 'Works'), { ...T('EC/1', 'Laptop stands', 'Goods'), status: 'Evaluation Completed' }]
   for (let i = 1; i <= many; i++) tenders.push(T(`M/${i}`, 'Many scanners', 'Goods'))
   const bids = { 'RDPR/1': { Default: [['NMT023', 'Table', ['B1']], ['LP-1001', 'LAPTOPS', ['B1', 'B2']]], Second: [['LP-1001', 'LAPTOPS', ['B1']]] },
-    'BNU/2': { Default: [['P1', 'As per annexure', ['B3']]] }, 'BNU/3': 'B4', 'BNU/BAD': { Default: [] }, 'W/1': { Default: [['R1', 'Road', ['B5']]] } }
+    'BNU/2': { Default: [['P1', 'As per annexure', ['B3']]] }, 'BNU/3': 'B4', 'BNU/BAD': { Default: [] }, 'W/1': { Default: [['R1', 'Road', ['B5']]] }, 'EC/1': { Default: [['LS', 'Laptop stand', ['B3']]] } }
   for (let i = 1; i <= many; i++) bids[`M/${i}`] = { Default: [['S1', 'Scanner', ['B1']]] }
   const S = 'SURESHA RAMEGOWDA( SURAM ENGINEERS AND CONTRACTORS )'
   const who = { B1: [S, '298800.00'], B2: ['ASHA RAO( ASHA TRADERS )', '50000.00'], B3: [S, '10000.00'], B4: ['ROADCO', '7.00'], B5: ['ROADCO', '9.00'] }
@@ -30,13 +30,13 @@ const client = ({ closing, old, published, ancient, limit, notice, named, many, 
     searchForm() { p = 0; app.innerHTML = menu + `<h2>Live Tenders</h2><button>Search Tenders</button><button>Search PQ Tenders</button><fieldset><legend>Search Tenders</legend>
       <div><label>Tender Number <i class=ic title="Any part"></i></label><input id=num placeholder="Enter Tender Number"></div>
       <div><label>Category<span>*</span></label><select id=cat><option>Goods</option><option>Works</option><option>Services</option></select></div>
-      <div><label>Status<span>*</span></label><select id=status><option>-- Select --</option><option>Published</option><option>Awarded</option></select></div></fieldset>
+      <div><label>Status<span>*</span></label><select id=status><option>-- Select --</option><option>Published</option><option>Evaluation Completed</option><option>Awarded</option></select></div></fieldset>
       <p>Advanced Search</p><i class=ic id=showAdvancedSearch title="Show Advanced Search" onclick="adv.hidden = false; this.remove()"></i><div id=adv hidden><label>Tender Name <i class=ic></i></label><input id=nam><label>Sub-Category</label><input></div>
       <button>Close</button><button>Clear</button><button onclick="find()"><span>Search</span></button><div id=out></div>` },
     // slow: the site answers later, while the old results are still on screen.
-    find() { slow ? fetch('/slow').then(r => { if (r.ok) window.filter() }) : window.filter() },
+    find() { slow ? fetch('/slow').then(r => { if (r.status === 200) window.filter() }) : window.filter() },
     filter() { const has = (a, b) => a.toLowerCase().includes(b.toLowerCase())
-      found = $('#status').value === 'Awarded' ? tenders.filter(t => t.cat === $('#cat').value && has(t.name, $('#nam').value) && has(t.n, $('#num').value)) : []; list() },
+      found = tenders.filter(t => (t.status ?? 'Awarded') === $('#status').value && t.cat === $('#cat').value && has(t.name, $('#nam').value) && has(t.n, $('#num').value)); list() },
     list() { const at = found.slice(p * 3, p * 3 + 3)
       $('#out').innerHTML = '<a>Goods</a><a>Works</a>' + table(['S.No', 'Procuring Entity', 'Location', 'Tender Number', 'Tender Name', 'Type', 'Estimated Value', 'NIT Published Date', 'Last Date &amp; Time<br>for Bid Closure', 'Actions'],
         at.map((t, i) => row([i + 1, dept, 'Yelahanka', t.n, t.name, 'Open', t.est, t.pub + ' 19:08:27', t.close + ' 10:21:05', icon('View Tender', '') + icon('Download', '') +
@@ -51,7 +51,9 @@ const client = ({ closing, old, published, ancient, limit, notice, named, many, 
       app.innerHTML = menu + `<h3>View Selected Bidders for this Tender</h3><p>Tender Number:</p><b>${n}</b>` + (lump ? bidTable(bids[n]) : table(['S.No', 'Group Name', 'Group is Mandatory', 'All Items are Mandatory', 'No of Items', 'View Items'],
         current.map(([g, items], i) => row([i + 1, g, 'Yes', 'Yes', items.length, `<i class=ic onclick="this.closest('tr').nextSibling.hidden ^= 1"></i>`], 'x') + `<tr hidden><td colspan=7>` +
           table(['S.No', 'Item Code', 'Name', 'Specification', 'Unit', 'Quantity', 'Estimate Price', 'View Selected Bidder'], items.map(([code, name, b], k) => row([k + 1, code, name, 'As per annexure', '1 EACH', 2, 1, icon('Show Selected Bidder', `pop('${b}')`)], 'x')).join(''), 'x') + '</td></tr>').join(''), 'x')) +
-        '<div id=pop></div><button onclick="searchForm()">Close</button>' },
+        '<div id=pop></div><button onclick="back()">Close</button>' },
+    // Like KPPP: closing a tender brings the last results back.
+    back() { searchForm(); list() },
     // slow: the pop-up opens with the previous item's winner, like KPPP's.
     pop(b) { const draw = b => { $('#pop').innerHTML = '<div class=modal><i class=ic></i><h4>Details of Selected Bid</h4>' + (b && bidTable(b)) + '<button onclick="this.parentNode.remove()">Close</button></div>' }
       draw(slow ? shown : b)
@@ -63,13 +65,14 @@ const client = ({ closing, old, published, ancient, limit, notice, named, many, 
 // limit: how many tenders one session may open. notice: whether the portal says so when it ends the session.
 // named: whether icons carry their name, or only show it in a tooltip.
 // busy, popBusy: which searches and which bidder pop-ups are answered with error 503. popSlow: which pop-ups take 6.5 seconds.
+// stale: which searches leave the previous results on screen, without an error.
 // many: extra tenders, for paging and reading several at once.
-export function startMock(port = 0, { limit = 1000, notice = true, named = true, many = 0, slow = false, busy = [], popBusy = [], popSlow = [] } = {}) {
+export function startMock(port = 0, { limit = 1000, notice = true, named = true, many = 0, slow = false, busy = [], stale = [], popBusy = [], popSlow = [] } = {}) {
   const d = days => new Date(Date.now() + days * 86400000).toLocaleDateString('en-GB').replaceAll('/', '-')
   const html = `<!doctype html><title>Mock portal</title><style>.sr{position:absolute;width:1px;overflow:hidden;clip:rect(0,0,0,0)}.pagination-next a::after{content:'»'}.ic{display:inline-block;width:16px;height:16px;background:#7526b0}[hidden]{display:none!important}.modal{position:fixed;inset:40px;background:#fff}</style><div id=app></div><div id=tip></div>
     <script>(${client})(${JSON.stringify({ closing: d(-5), old: d(-100), published: d(-15), ancient: d(-400), limit, notice, named, many, slow })})</script>`
   let status = 200, asked = 0, popped = 0
-  const server = http.createServer((req, res, number = req.url === '/pop' && ++popped) => number ? setTimeout(() => res.writeHead(popBusy.includes(number) ? 503 : 200).end(), popSlow.includes(number) ? 6500 : 600) : req.url === '/slow' ? setTimeout(() => res.writeHead(busy.includes(++asked) ? 503 : 200).end(), 600) : res.writeHead(status, { 'content-type': 'text/html; charset=utf-8' }).end(html))
+  const server = http.createServer((req, res, number = req.url === '/pop' && ++popped) => number ? setTimeout(() => res.writeHead(popBusy.includes(number) ? 503 : 200).end(), popSlow.includes(number) ? 6500 : 600) : req.url === '/slow' ? setTimeout(() => res.writeHead(busy.includes(++asked) ? 503 : stale.includes(asked) ? 202 : 200).end(), 600) : res.writeHead(status, { 'content-type': 'text/html; charset=utf-8' }).end(html))
   return new Promise(ok => server.listen(port, '127.0.0.1', () => ok({
     url: `http://127.0.0.1:${server.address().port}/`, refuse: code => { status = code }, close: () => server.close() })))
 }

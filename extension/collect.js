@@ -5,6 +5,7 @@ const APP = 'https://kppleadgenerator.netlify.app'
 class Stop extends Error {}
 class SessionEnded extends Error {}
 class Busy extends Stop {}
+class WrongResults extends Error {}
 
 async function ask(type, data) {
   const { value, error } = await chrome.runtime.sendMessage({ type, ...data })
@@ -28,9 +29,12 @@ box.innerHTML = `<style>
   section { position: fixed; right: 16px; bottom: 16px; z-index: 2147483647; width: 320px; padding: 14px 16px; border-radius: 6px; background: #fff; color: #241a3d; border: 2px solid #f5b800; font: 15px/1.45 system-ui, sans-serif }
   b { display: block; margin-bottom: 4px } p { margin: 0 0 10px; overflow-wrap: anywhere } a { color: inherit }
   button { font: inherit; font-weight: 600; padding: 7px 14px; border-radius: 5px; border: 1px solid #3d2a78; background: #3d2a78; color: #fff; cursor: pointer; margin-right: 6px }
+  label { display: block; margin-bottom: 8px } select { display: block; width: 100%; font: inherit; padding: 5px; margin-top: 2px; background: #fff; color: inherit; border: 1px solid #8a84a3; border-radius: 5px }
   button.second { background: none; border: 0; padding: 7px 4px; color: #3d2a78; text-decoration: underline; font-weight: 400 }
-  pre { height: 220px; overflow: auto; margin: 0 0 10px; padding: 8px; background: #f2f1f7; font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere } button:focus-visible { outline: 3px solid #f5b800 } [hidden] { display: none }
+  pre { height: 220px; overflow: auto; margin: 0 0 10px; padding: 8px; background: #f2f1f7; font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere } button:focus-visible, select:focus-visible { outline: 3px solid #f5b800 } [hidden] { display: none }
 </style><section aria-label="Tender award leads"><b>Tender award leads</b><p role="status"></p><pre tabindex="0" aria-label="Log" hidden></pre>
+<div id="choices"><label>Tender status<select id="statuses"><option value="Awarded|Evaluation Completed">Awarded and Evaluation Completed</option><option>Awarded</option><option>Evaluation Completed</option></select></label>
+<label>Bids closed in the<select id="days"><option value="30">Last month</option><option value="182">Last 6 months</option><option value="365" selected>Last year</option></select></label></div>
 <button id="go">Collect</button><button id="stop" hidden>Stop</button><button id="show" class="second" aria-expanded="false">Show log</button><button id="save" class="second">Save log</button></section>`
 const $ = s => box.querySelector(s)
 
@@ -52,7 +56,12 @@ $('#show').onclick = () => {
   $('#show').ariaExpanded = String(!$('pre').hidden)
   showLines()
 }
-const working = yes => { $('#go').hidden = yes; $('#stop').hidden = !yes }
+const working = yes => { $('#go').hidden = $('#choices').hidden = yes; $('#stop').hidden = !yes }
+
+// The last choice is kept for next time. Changing it starts a new collection instead of continuing the old one.
+const choices = ['statuses', 'days']
+chrome.storage.local.get(choices).then(kept => { for (const c of choices) if (kept[c]) $(`#${c}`).value = kept[c] })
+for (const c of choices) $(`#${c}`).onchange = e => { chrome.storage.local.set({ [c]: e.target.value }); run = null; $('#go').textContent = 'Collect' }
 
 let cfg, products, run, stopping = false, worked = false, resumed = false, problemPage = null
 function keepPage() {
@@ -141,20 +150,43 @@ async function choose(name, option) {
   for (const e of ['input', 'change']) select.dispatchEvent(new Event(e, { bubbles: true }))
   await settle()
 }
-async function search(category, { name = '', number = '' }) {
+// KPPP sometimes answers with the results of another search. Asks again at once, then after one break and a longer one.
+async function untilRight(act, right) {
+  for (let tries = 0; ; tries++) {
+    await act()
+    if (right()) return true
+    log(`  KPPP shows the results of another search, or the same ones again, starting with ${results()[0]?.tender.tender_number ?? 'none'}`)
+    if (tries === 3) return false
+    if (tries) await pause(cfg.busyWaitMs * tries, 'KPPP shows the wrong results.')
+  }
+}
+// Every result must have the number. Most must have the name, because it is not known whether KPPP looks elsewhere too.
+function answers({ name = '', number = '' }) {
+  const tenders = results().map(r => r.tender)
+  return tenders.every(t => t.tender_number.includes(number)) && (!tenders.length || tenders.filter(t => t.tender_name.toLowerCase().includes(clean(name).toLowerCase())).length * 2 > tenders.length)
+}
+const shown = () => results().map(r => r.tender.tender_number).join('|')
+// Results that did not change may be left over from the last search, so those are asked for twice.
+function search(category, status, wanted) {
+  let before, asked = 0
+  return untilRight(async () => { before = await searchOnce(category, status, wanted); asked++ }, () => answers(wanted) && (asked > 1 || shown() !== before))
+}
+async function searchOnce(category, status, { name = '', number = '' }) {
   await form()
   await choose('category', category)
-  await choose('status', cfg.status)
+  await choose('status', status)
   if (!field('tenderName')) await click([...document.querySelectorAll(cfg.selectors.advancedSearch)].find(isVisible), 'arrow that opens Advanced Search')
   // KPPP keeps the page number for the next search, so go back to the first page before it.
   const first = table('results') && pager('1')
   if (first) await click(first, 'page 1')
+  const before = table('results') ? shown() : null
   log(`  type: Tender Number "${number}", Tender Name "${name}"`)
   type(field('tenderNumber'), number)
   type(await waitFor(() => field('tenderName'), 'The Tender Name box'), name)
   await click(xpath(cfg.selectors.search.replace('xpath=', ''))[0], 'Search button')
   // Zero results must be KPPP's answer, never a table that could not be read.
   await waitFor(() => results().length || (table('results') && regex(cfg.selectors.noResults).test(table('results').innerText)), 'A results table that can be read')
+  return before
 }
 const results = () => { const t = table('results'); return t ? ownRows(t).map(row => ({ row, tender: pick(t, row, cfg.resultColumns) })) : [] }
 // The arrow is drawn by the page's styling, so it has no text of its own.
@@ -172,22 +204,29 @@ async function work() {
 }
 
 async function findTenders(job) {
-  const { category, word } = job
-  say(`Searching KPPP for "${word || 'everything'}". ${run.added} new awards saved so far, ${run.searches.length - 1} more products after this.`)
-  await search(category, { name: word })
+  // A run begun by version 1.6 has no status.
+  const { category, word, status = cfg.status } = job
+  say(`Searching KPPP for "${word || 'everything'}", ${status}. ${run.added} new awards saved so far, ${run.searches.length - 1} more searches after this.`)
+  if (!(await search(category, status, { name: word }))) {
+    keepPage()
+    run.notes.push(`"${word}", ${status}: KPPP kept showing the results of another search, so this was left out. Collect again to check it.`)
+    run.total = 0
+    job.done = true
+    return store.save(run)
+  }
   for (let number = 2, previous = ''; ; number++) {
     const tenders = results().map(r => r.tender)
     if (tenders.some(t => !t.tender_number)) throw new Error('Cannot read the tender numbers')
-    const page = tenders.map(t => t.tender_number).join('|')
+    const page = shown()
     if (!tenders.length || page === previous) break
     previous = page
-    const { read, stop } = await ask('sift', { tenders })
+    const { read, stop } = await ask('sift', { tenders, status, days: run.days })
     const unseen = tenders.filter(t => !run.seen.includes(t.tender_number)).map(t => t.tender_number)
     const wanted = read.filter(t => unseen.includes(t.tender_number))
     run.seen.push(...unseen)
     run.found += unseen.length
     run.skipped += unseen.length - wanted.length
-    run.tenders.push(...wanted.map(t => ({ ...t, category })))
+    run.tenders.push(...wanted.map(t => ({ ...t, category, status })))
     store.save(run)
     say(`${word}: page ${number - 1} has ${tenders.length} tenders, ${wanted.length} to open (${run.tenders.length} in total).`)
     if (stop) { log('  the rest of the list is too old'); break }
@@ -196,7 +235,12 @@ async function findTenders(job) {
       if (!arrow() && number === 2 && tenders.length >= 20) run.notes.push(`"${word}": no page numbers were found, so only the first page was checked.`)
       break
     }
-    await click(next, `page ${number}`)
+    // A numbered page exists, so seeing the same tenders again means that KPPP did not turn the page.
+    if (!pager(number)) await click(next, `page ${number}`)
+    else if (!(await untilRight(() => click(pager(number) ?? next, `page ${number}`), () => shown() !== page))) {
+      run.notes.push(`"${word}", ${status}: KPPP did not open page ${number}, so later pages were not checked. Collect again to check them.`)
+      break
+    }
   }
   worked = job.done = true
   run.idle = run.busy = 0
@@ -224,7 +268,7 @@ async function openBidders(row) {
 
 async function readWinners(tender) {
   const number = tender.tender_number
-  await search(tender.category, { number })
+  if (!(await search(tender.category, tender.status ?? cfg.status, { number }))) throw new WrongResults('KPPP kept showing the results of another search')
   const found = results().find(r => r.tender.tender_number === number)
   if (!found) throw new Error('A search for its number did not find it')
   await openBidders(found.row)
@@ -288,12 +332,17 @@ async function readTenders(word) {
         run.added += added
         log(`  ${number}: ${winners.length} winners read, ${added} new. Sent to the app.`)
         worked = true
-        run.idle = run.busy = 0
+        run.idle = run.busy = run.wrong = 0
         run.fresh = false
       } catch (e) {
         if (e instanceof Stop) throw e
         keepPage()
         log(`  ${number} FAILED: ${e.message}`)
+        // Two in a row: the rest would fail as well, so they are kept for Continue.
+        if (e instanceof WrongResults && run.wrong++) {
+          run.wrong = 0
+          throw new Stop('KPPP keeps showing the wrong results, so the run stopped. Select Continue in a few minutes.')
+        }
         // A session that has read something may simply have run out. A tender that ends two fresh ones is left out.
         const lost = await lostSession(e)
         if (lost && !(run.fresh && run.lostOn === number)) {
@@ -316,12 +365,15 @@ async function takeBreak(e) {
   store.save(run)
   cfg.pauseMs = Math.min(cfg.pauseMs * 1.5, Math.max(cfg.pauseMs, 10000))
   log(`${e.message} Break ${run.busy}.`)
-  for (const end = Date.now() + cfg.busyWaitMs * 2 ** (run.busy - 1); Date.now() < end;) {
+  await pause(cfg.busyWaitMs * 2 ** (run.busy - 1), e.message)
+  delete document.documentElement.dataset.leadsStatus
+}
+async function pause(ms, why) {
+  for (const end = Date.now() + ms; Date.now() < end;) {
     if (stopping) throw new Stop('Stopped.')
-    show(`${e.message} Trying again in ${Math.ceil((end - Date.now()) / 1000)} seconds. ${run.added} new awards so far.`)
+    show(`${why} Trying again in ${Math.ceil((end - Date.now()) / 1000)} seconds. ${run.added} new awards so far.`)
     await sleep(1000)
   }
-  delete document.documentElement.dataset.leadsStatus
 }
 
 async function finish(status, message) {
@@ -333,7 +385,7 @@ async function finish(status, message) {
   if (status !== 'finished') notes.push(message)
   else if (!found) { keepPage(); notes.push('Found zero tenders. KPPP\'s page may have changed.') }
   say(status === 'finished' ? `Finished: ${found} found, ${added} new awards, ${skipped} skipped, ${failed} failed.${notes.length ? ` ${notes[0]}` : ''}` : message)
-  await ask('finish', { run: { status, found, added, skipped, failed, notes: notes.join('\n') } }).catch(() => {})
+  await ask('finish', { run: { status, statuses: run.statuses, days: run.days, found, added, skipped, failed, notes: notes.join('\n') } }).catch(() => {})
 }
 
 async function collect() {
@@ -347,7 +399,8 @@ async function collect() {
     products = new RegExp(setup.pattern, 'i')
     // Continuing counts from zero, because History already has the first part.
     if (run && !resumed) Object.assign(run, { notes: [], found: 0, added: 0, skipped: 0, failed: 0, idle: 0, busy: 0 })
-    run ??= { searches: cfg.categories.flatMap(category => (setup.words.length ? setup.words : ['']).map(word => ({ category, word }))), tenders: [], seen: [], notes: [], found: 0, added: 0, skipped: 0, failed: 0, idle: 0, busy: 0 }
+    run ??= { days: Number($('#days').value), statuses: $('#statuses').value.split('|'), wrong: 0,
+      searches: $('#statuses').value.split('|').flatMap(status => cfg.categories.flatMap(category => (setup.words.length ? setup.words : ['']).map(word => ({ category, word, status })))), tenders: [], seen: [], notes: [], found: 0, added: 0, skipped: 0, failed: 0, idle: 0, busy: 0 }
     run.fresh = true
     store.save(run)
     if (location.hash !== new URL(cfg.url).hash && !field('status')) location.hash = new URL(cfg.url).hash
@@ -374,6 +427,6 @@ async function collect() {
 }
 $('#go').onclick = () => { if (!run?.searches.length) run = null; resumed = false; collect() }
 $('#stop').onclick = () => { stopping = true; say('Stopping.') }
-show('Finds the winners of awarded tenders for your products and sends them to your app.')
+show('Finds who won tenders for your products and sends them to your app.')
 run = store.load()
 if (run) { resumed = true; collect() }

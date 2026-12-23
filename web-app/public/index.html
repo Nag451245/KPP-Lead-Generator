@@ -198,12 +198,12 @@ function bars(entries, open) {
 }
 
 // One set of filters, shared by Awards and Reports, so a report covers what was searched.
-const F = { q: '', from: '', to: '', entity: '', category: '', products: '' }
-const PERIODS = { '': 'All dates', 7: 'Last 7 days', 30: 'Last 30 days', 90: 'Last 90 days', custom: 'Choose dates' }
-function openAwards(filters) { Object.assign(F, { q: '', from: '', to: '', entity: '', category: '', products: '' }, filters); go('Awards') }
+const F = { q: '', from: '', to: '', entity: '', category: '', products: '', status: '' }
+const PERIODS = { '': 'All dates', 7: 'Last 7 days', 30: 'Last 30 days', 90: 'Last 90 days', 182: 'Last 6 months', 365: 'Last year', custom: 'Choose dates' }
+function openAwards(filters) { Object.assign(F, { q: '', from: '', to: '', entity: '', category: '', products: '', status: '' }, filters); go('Awards') }
 const query = () => new URLSearchParams(Object.entries(F).filter(([, v]) => v))
 const awards = filters => api(`awards?limit=100000&${filters ?? ''}`)
-const period = () => (!F.from && !F.to ? '' : !F.to ? [7, 30, 90].find(d => F.from === iso(d - 1)) ?? 'custom' : 'custom')
+const period = () => (!F.from && !F.to ? '' : !F.to ? [7, 30, 90, 182, 365].find(d => F.from === iso(d - 1)) ?? 'custom' : 'custom')
 
 // The filter row plus a results area that redraws when a filter changes.
 async function filtered(draw, extra) {
@@ -218,7 +218,7 @@ async function filtered(draw, extra) {
   const names = key => [...new Set(all.map(a => a[key]).filter(Boolean))].sort()
   const day = (label, key) => el('label', { hidden: period() !== 'custom' }, label, el('input', { type: 'date', value: F[key], onchange: e => change(key, e.target.value) }))
   const from = day('From', 'from'), to = day('To', 'to')
-  const range = el('label', {}, 'Award date', el('select', { onchange: e => {
+  const range = el('label', {}, 'Date', el('select', { onchange: e => {
     const v = e.target.value
     from.hidden = to.hidden = v !== 'custom'
     if (v === 'custom') return
@@ -227,15 +227,17 @@ async function filtered(draw, extra) {
   } }, Object.entries(PERIODS).map(([v, text]) => el('option', { value: v, selected: v === String(period()) }, text))))
   await fill()
   return [el('div', { className: 'bar' }, el('label', {}, 'Search', el('input', { type: 'search', value: F.q, placeholder: 'Tender, company or place', oninput: e => change('q', e.target.value) })),
-    range, from, to, pick('Department', 'entity', names('entity')), pick('Category', 'category', names('category')), extra), box]
+    range, from, to, pick('Department', 'entity', names('entity')), pick('Category', 'category', names('category')), pick('Status', 'status', names('status')), extra), box]
 }
 const excel = () => el('button', { className: 'main', onclick: () => { location.href = `/awards.xlsx?${query()}` } }, 'Download Excel')
+// KPPP shows no award date, so the row says which day it is.
+const when = a => two(date(a.award_date), el('span', {}, !a.awarded && (a.closing ? 'Bids closed' : 'First seen'), a.status !== 'Awarded' && [el('br'), a.status]))
 // shortcut: the page shows 500 rows at most, add paging when people need to scroll further. Excel has them all.
-const awardTable = rows => [table(['Award date', 'Tender', 'Department', 'Item', 'Winner', 'Contact', '#Tender estimate', '#Winning bid'], rows.slice(0, 500).map(a => el('tr', {},
-    td(two(date(a.award_date), !a.awarded && 'First seen'), 'day'), td(two(el('div', { className: 'clamp', title: a.tender_name }, a.tender_name), a.tender_number)), td(two(a.entity, a.category)),
+const awardTable = rows => [table(['Date', 'Tender', 'Department', 'Item', 'Winner', 'Contact', '#Tender estimate', '#Winning bid'], rows.slice(0, 500).map(a => el('tr', {},
+    td(when(a), 'day'), td(two(el('div', { className: 'clamp', title: a.tender_name }, a.tender_name), a.tender_number)), td(two(a.entity, a.category)),
     td(a.item_name || a.item_code), td(two(el('button', { className: 'link', onclick: () => openLead(a.company_id) }, a.company), a.bidder !== a.company && a.bidder)), td(contact(a)), td(a.est_value ? rupees(a.est_value) : '', 'num'), td(a.bid_amount ? bid(a.bid_amount) : el('span', { className: 'soft' }, 'Not known'), 'num'))),
   'No awards match these filters.'), rows.length > 500 && el('p', { className: 'soft' }, `Showing the newest 500 of ${count(rows.length)}. Excel has them all.`)]
-const source = () => el('p', { className: 'soft' }, 'Bengaluru awards without a winning bid come from ', el('a', { href: 'https://github.com/Vonter/blr-tenders-bids', target: '_blank', rel: 'noreferrer' }, 'blr-tenders-bids'),
+const source = () => el('p', { className: 'soft' }, 'KPPP does not show award dates, so its awards are listed by the day the bids closed. Bengaluru awards without a winning bid come from ', el('a', { href: 'https://github.com/Vonter/blr-tenders-bids', target: '_blank', rel: 'noreferrer' }, 'blr-tenders-bids'),
   ' (ODbL). The tender estimate is the department\'s own figure.')
 // A winner's email and phone, or a way to add them.
 const contact = a => (a.email || a.phone ? two(a.email || a.phone, a.email && a.phone) : el('button', { className: 'link', onclick: () => openLead(a.company_id), aria: { label: `Add contact for ${a.company}` } }, 'Add contact'))
@@ -279,7 +281,7 @@ function details(c, wins, back) {
       el('div', { className: 'two' }, field('website', 'Website'), field('email_source', 'Where the details came from'), field('phone', 'Phone'), field('email', 'Email'), field('address', 'Address'), field('follow_up', 'Follow up on'), field('notes', 'Notes', 'all')),
       on && el('button', { className: 'main' }, 'Save')),
     el('h3', {}, 'What they won'),
-    table(['Award date', 'Item', 'Department', '#Winning bid'], wins.map(a => el('tr', {}, td(two(date(a.award_date), !a.awarded && 'First seen'), 'day'), td(two(`${a.item_name || a.item_code}${a.quantity ? `, quantity ${a.quantity}` : ''}`, el('span', {}, a.tender_name, el('br'), a.tender_number))),
+    table(['Date', 'Item', 'Department', '#Winning bid'], wins.map(a => el('tr', {}, td(when(a), 'day'), td(two(`${a.item_name || a.item_code}${a.quantity ? `, quantity ${a.quantity}` : ''}`, el('span', {}, a.tender_name, el('br'), a.tender_number))),
       td(two(a.entity, a.location)), td(a.bid_amount ? bid(a.bid_amount) : 'Not known', 'num'))), 'No awards are stored for this company.'),
     on && el('p', { className: 'soft', style: { margin: '20px 0 0' } }, 'They asked not to be contacted, or the email came back? ', block('opted_out', 'Opted out'), ' ', block('bounced', 'Bounced'))]
 }
@@ -301,7 +303,7 @@ const views = {
     const today = [...due.map(c => person(c, c.follow_up === iso() ? 'Follow up today' : `Follow-up was due ${date(c.follow_up)}`, true)), ...richest('ready').map(c => person(c, 'Ready to contact')), ...richest('find').map(c => person(c, 'Needs a contact'))].slice(0, 6)
     const product = new RegExp(pattern, 'i'), named = a => (product.exec(a.item_name ?? '') ?? product.exec(a.tender_name ?? ''))?.[1]?.toLowerCase().replace(/^./, c => c.toUpperCase())
     const repeat = companies.filter(c => new Set(won(c).map(a => a.tender_number)).size > 1), drafts = emails.filter(e => e.status === 'draft').length
-    const newest = all.reduce((m, a) => (a.bid_amount && a.first_seen > m ? a.first_seen : m), ''), last = runs.find(r => r.category === 'Chrome extension'), old = newest && Date.now() - Date.parse(newest) > 7 * DAY
+    const newest = all.reduce((m, a) => (a.bid_amount && a.first_seen > m ? a.first_seen : m), ''), last = runs.find(r => r.category.startsWith('Chrome extension')), old = newest && Date.now() - Date.parse(newest) > 7 * DAY
     return [el('h2', {}, `${plural(all.length, 'award')} won by ${count(wins.size)} ${wins.size === 1 ? 'company' : 'companies'}. Known winning bids total ${rupees(Math.round(worth(all)))}`),
       el('p', { className: 'soft' }, newest ? `Newest award from KPPP saved ${new Date(newest).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}. ` : 'Nothing has been collected from KPPP yet. ',
         old ? 'That is over a week ago, so collect again to find new winners.' : last && last.status !== 'finished' ? 'The last collection ended early, so collect again to get the rest.' : ''),
@@ -311,8 +313,8 @@ const views = {
         el('section', {}, el('h2', {}, 'Contact these next'), el('p', { className: 'soft' }, 'Follow-ups that are due, then the biggest winners.'),
           today.length ? el('ul', { className: 'rows' }, today) : el('div', { className: 'scroll empty' }, 'Nothing is waiting. Set a follow-up date on a lead to see it here.'),
           drafts > 0 && el('p', { style: { marginTop: '12px' } }, el('button', { className: 'link', onclick: () => go('Emails') }, `${plural(drafts, 'email draft')} to check`))),
-        el('section', {}, el('h2', {}, 'Newest awards'), el('p', { className: 'soft' }, 'The latest wins the app has found.'),
-          el('ul', { className: 'rows' }, all.slice(0, 6).map(a => el('li', {}, el('div', {}, el('button', { className: 'link', onclick: () => openLead(a.company_id) }, a.company), el('div', { className: 'soft clamp' }, item(a))), el('span', { className: 'num' }, a.bid_amount ? bid(a.bid_amount) : ''))))) ),
+        el('section', {}, el('h2', {}, 'Newest awards'), el('p', { className: 'soft' }, 'Tenders whose bids closed most recently.'),
+          el('ul', { className: 'rows' }, all.slice(0, 6).map(a => el('li', {}, el('div', {}, el('button', { className: 'link', onclick: () => openLead(a.company_id) }, a.company), el('div', { className: 'soft clamp' }, a.status !== 'Awarded' && `${a.status}: `, item(a))), el('span', { className: 'num' }, a.bid_amount ? bid(a.bid_amount) : ''))))) ),
       el('div', { className: 'cols' },
         el('section', {}, el('h2', {}, 'What is being bought'), el('p', { className: 'soft' }, 'Awards for each of your products'), bars(tally(all.filter(named), named), q => openAwards({ q }))),
         el('section', {}, el('h2', {}, 'Who buys most'), el('p', { className: 'soft' }, 'Awards by department'), bars(tally(all, a => a.entity), entity => openAwards({ entity }))),

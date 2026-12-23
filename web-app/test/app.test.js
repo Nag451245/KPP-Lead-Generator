@@ -3,7 +3,7 @@ import http from 'node:http'
 import assert from 'node:assert/strict'
 import { createApp } from '../app.js'
 import { findContacts, readContacts } from '../contacts.js'
-import { NO_BID, isProduct, keepProducts, listAwards, listCompanies, money, openDb, parseDate, saveAward, splitBidder } from '../db.js'
+import { NO_BID, isProduct, keepProducts, listAwards, listCompanies, money, openDb, parseDate, saveAward, siftTenders, splitBidder } from '../db.js'
 import { approveAndSend, createDrafts } from '../emails.js'
 import { workbook } from '../excel.js'
 import { saveRow } from '../open-data.js'
@@ -53,6 +53,20 @@ test('open data: every winner once, then replaced by full portal details', () =>
   assert.equal(listAwards(db, { from: '2026-12-05' }).length, 0)
   assert.equal(listAwards(db, { entity: 'BMTC' }).length, 0)
   assert.equal(saveRow(db, row), 0)
+})
+
+test('evaluated tenders become awarded, and dates come from the day the bids closed', () => {
+  const db = openDb(':memory:'), sift = status => siftTenders(db, { id: 'KPPP', windowDays: 30 }, [{ tender_number: 'T1', tender_name: 'Laptops', closing: '05-01-2026 10:00:00' }], status)
+  saveAward(db, { ...award, status: 'Evaluation Completed', closing: '05-01-2026 10:00:00' })
+  db.exec("UPDATE companies SET email = 'a@example.com'")
+  for (const k of ['campaign', 'customer_company', 'offer', 'sender_name', 'sender_phone', 'sender_address']) db.prepare('INSERT INTO settings VALUES (?, ?)').run(k, k)
+  sift('Evaluation Completed')
+  assert.deepEqual(listAwards(db, { status: 'Evaluation Completed' }).map(a => a.award_date), ['2026-01-05'])
+  assert.equal(createDrafts(db), 0)
+  sift('Awarded')
+  sift('Evaluation Completed')
+  assert.equal(listAwards(db, { status: 'Awarded', from: '2026-01-05', to: '2026-01-05' }).length, 1)
+  assert.equal(createDrafts(db), 1)
 })
 
 test('one clean-up keeps only the products, and companies someone worked on', () => {

@@ -23,9 +23,10 @@ export function createDrafts(db) {
   const s = getSettings(db)
   const missing = REQUIRED.filter(k => !s[k])
   if (missing.length) throw new Error(`Fill these in under Settings first: ${missing.join(', ').replaceAll('_', ' ')}`)
+  // The email congratulates on an award, so a tender that is only evaluated does not count yet.
   const due = db.prepare(`
     SELECT c.*, a.tender_number, a.tender_name, a.entity, a.portal FROM companies c
-    JOIN awards a ON a.id = (SELECT max(id) FROM awards WHERE company_id = c.id AND is_product(tender_name || ' ' || item_name, ?))
+    JOIN awards a ON a.id = (SELECT max(id) FROM awards WHERE company_id = c.id AND coalesce(status, 'Awarded') = 'Awarded' AND is_product(tender_name || ' ' || item_name, ?))
     WHERE c.status = 'active' AND c.email IS NOT NULL AND c.stage IS NOT 'closed'
       AND NOT EXISTS (SELECT 1 FROM emails e WHERE e.campaign = ? AND (e.company_id = c.id OR lower(e.to_email) = lower(c.email)))`).all(s.products, s.campaign)
   const seen = new Set()

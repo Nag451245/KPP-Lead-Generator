@@ -6,7 +6,7 @@ const col = (header, value, width = 18) => ({ header, value, width })
 
 const SHEETS = {
   Awards: [listAwards, [
-    col('Award date', r => r.awarded), col('Date first seen', r => day(r.first_seen)), col('Portal', r => r.portal, 10), col('Tender number', r => r.tender_number, 28),
+    col('Status', r => r.status), col('Award date', r => r.awarded), col('Date first seen', r => day(r.first_seen)), col('Portal', r => r.portal, 10), col('Tender number', r => r.tender_number, 28),
     col('Tender name', r => r.tender_name, 40), col('Category', r => r.category, 12), col('Procuring entity', r => r.entity, 30),
     col('Location', r => r.location), col('Published date', r => r.published), col('Closing date', r => r.closing),
     col('Group', r => r.grp), col('Item code', r => r.item_code), col('Item name', r => r.item_name, 30), col('Quantity', r => r.quantity, 10),
